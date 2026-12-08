@@ -128,6 +128,57 @@ def test_index_keeps_the_folder_and_a_bounded_list(tmp_path, monkeypatch):
     assert index.folder() is None and index.locate("e" * 32) == (None, None)
 
 
+def test_lookups_read_the_saved_list_once_until_it_changes(tmp_path, monkeypatch):
+    # Job history looks up every shown row; parsing the file per row made a
+    # refresh of a few thousand jobs take seconds.
+    index, other = jobs.Index(), jobs.Index()
+    for letter in "abc":
+        path = tmp_path / f"{letter}.gjf"
+        path.write_text("input")
+        jobs.receipt_for(path).write_text(json.dumps({"bundle": letter * 32}))
+        index.remember(path, letter * 32)
+    parsed = []
+    loads = json.loads
+
+    def counting(text):
+        if '"handoffs"' in text:  # The saved list, not a receipt.
+            parsed.append(1)
+        return loads(text)
+
+    monkeypatch.setattr(jobs.json, "loads", counting)
+    for _ in range(50):
+        assert index.locate("a" * 32)[0] == "found"
+        assert not index.is_replaced("b" * 32)
+    assert parsed == []  # The list this Index saved last is reused.
+    assert other.locate("c" * 32)[0] == "found"
+    assert other.locate("a" * 32)[0] == "found" and len(parsed) == 1
+    # A change saved by another Index (the other Desktop thread) is seen.
+    path = tmp_path / "d.gjf"
+    path.write_text("input")
+    jobs.receipt_for(path).write_text(json.dumps({"bundle": "d" * 32}))
+    index.remember(path, "d" * 32)
+    assert other.locate("d" * 32) == ("found", path.resolve())
+
+
+def test_a_failed_save_leaves_the_known_list_unchanged(tmp_path, monkeypatch):
+    index = jobs.Index()
+    path = tmp_path / "a.gjf"
+    path.write_text("input")
+    jobs.receipt_for(path).write_text(json.dumps({"bundle": "a" * 32}))
+    index.remember(path, "a" * 32)
+    assert index.locate("a" * 32)[0] == "found"
+
+    def refuse(*_args):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(jobs.os, "replace", refuse)
+    with pytest.raises(PermissionError):
+        index.replaced("a" * 32)
+    monkeypatch.undo()
+    assert index.locate("a" * 32)[0] == "found"
+    assert not index.is_replaced("a" * 32)
+
+
 def test_copies_get_one_folder_per_job_and_safe_names(tmp_path):
     first = jobs.copy_path(tmp_path, {"name": "water.gjf", "bundle": "a" * 32})
     second = jobs.copy_path(tmp_path, {"name": "water.gjf", "bundle": "b" * 32})

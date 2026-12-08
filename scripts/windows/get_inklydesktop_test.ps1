@@ -8,16 +8,16 @@ param(
 )
 
 $repo = 'thealice-lab/hpc-ink-setup'
-$version = '0.6.2'
+$version = '0.6.3'
 $releaseTag = "desktop-v$version"
 $zipName = "InklyDesktop-$version-windows.zip"
 # Public release downloads need no GitHub sign-in and do not expire.
 $releaseUrl = "https://github.com/$repo/releases/tag/$releaseTag"
 $downloadUrl = "https://github.com/$repo/releases/download/$releaseTag/$zipName"
-$sourceCommit = '5e222a52037f87725f1d7faa8a8aeea3a04dd031'
+$sourceCommit = '6cc47c2727bc9526d02ed586a0f39c2761050d6f'
 $build = $version
 # InklyDesktop.exe SHA-256 from the release's SHA256SUMS.txt.
-$expectedSha = 'CB38D30336E5F9C3B6C265137E7181C7D0E98A4C3A4AF007A644F023664AD60E'
+$expectedSha = '4741AD5A4099156176B3C0B167D1C02C22F3A88DECE8DE2067F36B5054B09CAF'
 
 function Assert-InklyExeHash([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {

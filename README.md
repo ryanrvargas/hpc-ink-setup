@@ -20,14 +20,14 @@ Inkly is designed for command-line use in shared research environments and can b
 ## Windows Desktop: one double-click from this checkout
 
 Double-click [Get-InklyDesktop-Test.cmd](Get-InklyDesktop-Test.cmd). It downloads
-[Inkly Desktop 0.6.2 (preview)](https://github.com/thealice-lab/hpc-ink-setup/releases/tag/desktop-v0.6.2)
+[Inkly Desktop 0.6.3 (preview)](https://github.com/thealice-lab/hpc-ink-setup/releases/tag/desktop-v0.6.3)
 from this repository's Releases, checks the EXE's exact SHA-256, runs a
 local-only smoke test and opens the app. No GitHub sign-in is needed, and the
 EXE is **not inside Git**.
 
-This is an **unsigned pre-release**, built by GitHub Actions from `5e222a5`.
+This is an **unsigned pre-release**, built by GitHub Actions from `6cc47c2`.
 Its EXE SHA-256 is
-`CB38D30336E5F9C3B6C265137E7181C7D0E98A4C3A4AF007A644F023664AD60E`.
+`4741AD5A4099156176B3C0B167D1C02C22F3A88DECE8DE2067F36B5054B09CAF`.
 Windows PowerShell 5.1 and Windows OpenSSH Client are required; Python is
 bundled. Actual HPC use also needs the site's network/VPN, verified host key
 and an authorized account. From Inkly Desktop 0.6.0, Desktop can install or

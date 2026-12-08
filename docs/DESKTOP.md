@@ -223,6 +223,9 @@ succeed.
    logs. A **RETURNED** row has a verified local result. Select that row and
    choose **Open results folder**, then import the logs in TENSOR's
    **Analysis & 3D view → Add logs**, or use the researcher's analysis tools.
+   Each log is saved as `NAME.log` in a `returned` folder beside its input.
+   Logs come back only while Desktop is open and watching; after closing it,
+   choose **Load my jobs** and then **Check & return results**.
 
 While the app watches, Windows shows a notification when a job returns or
 ends without a result (failed, timed out, out of memory and similar), and the
@@ -472,6 +475,11 @@ in this computer's time:
   checking; Not submitted; All.
 - **Submitted** limits the period: the last 7, 30 or 90 days, or all time.
 - **File or job ID** matches part of a file name or a whole job ID.
+
+The HPC lists up to 20,000 jobs, the most recently changed first. Beyond
+that, Job history and Load my jobs say how many older jobs they leave out.
+Older HPC copies of Inkly list at most 500 jobs; update Inkly on the HPC in
+Connection settings to list the rest.
 
 Select jobs and choose **Add selected to list** to work with them, for example
 to return an older result. An explicit history selection may load an older

@@ -83,6 +83,7 @@ def test_lists_only_recorded_jobs_for_this_account_newest_first(tmp_path, monkey
     assert squeue[:4] == ["squeue", "--noheader", "--user", uid]
     assert "--jobs" not in squeue  # One finished ID would make squeue fail.
     assert not response["unavailable"] and not response["truncated"]
+    assert response["total"] == 4
     assert before == snapshot(root)
 
 
@@ -175,15 +176,49 @@ def test_unavailable_sources_are_reported_not_hidden(
     assert "PRIVATE_" not in str(response)
 
 
-def test_newest_handoffs_are_kept_within_the_limit(tmp_path, monkeypatch):
+def test_more_than_500_handoffs_are_all_listed(tmp_path, monkeypatch):
+    # Job history once stopped at the newest 500 handoffs.
     monkeypatch.setattr(job_list.os, "getuid", lambda: os.stat(tmp_path).st_uid)
-    monkeypatch.setattr(job_list, "MAX_JOBS", 2)
+    root = tmp_path / "handoffs"
+    for index in range(620):
+        handoff(root, f"{index:032x}", None, "PREPARED", age=index * 60)
+    response = job_list.list_jobs(scheduler_for(), tmp_path, root)
+    assert len(response["jobs"]) == response["total"] == 620
+    assert not response["truncated"]
+    assert response["jobs"][0]["bundle"] == f"{0:032x}"
+    assert response["jobs"][-1]["bundle"] == f"{619:032x}"
+
+
+def test_a_store_beyond_the_scan_limit_lists_its_newest_and_says_so(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(job_list.os, "getuid", lambda: os.stat(tmp_path).st_uid)
+    monkeypatch.setattr(job_list, "MAX_SCANNED", 2)
     root = tmp_path / "handoffs"
     for index, letter in enumerate("abcd"):
-        handoff(root, letter * 32, None, "PREPARED", age=index * DAY)
+        directory = handoff(root, letter * 32, None, "PREPARED", age=index * DAY)
+        # The most recently changed folders are read first.
+        moment = time.time() - index * DAY
+        os.utime(directory, (moment, moment))
     response = job_list.list_jobs(scheduler_for(), tmp_path, root)
-    assert response["truncated"]
+    assert response["truncated"] and response["total"] == 4
     assert [row["bundle"][0] for row in response["jobs"]] == ["a", "b"]
+
+
+def test_accounting_is_asked_in_chunks_of_500_ids(tmp_path, monkeypatch):
+    monkeypatch.setattr(job_list.os, "getuid", lambda: os.stat(tmp_path).st_uid)
+    root = tmp_path / "handoffs"
+    for index in range(501):
+        handoff(root, f"{index:032x}", str(1000 + index), age=index)
+    accounting = "".join(
+        f"{1000 + index}|COMPLETED|0:0|2026-11-12T10:00:00|2026-11-12T10:05:00|00:05:00\n"
+        for index in range(501)
+    )
+    calls = []
+    response = job_list.list_jobs(scheduler_for(accounting, "", calls), tmp_path, root)
+    sacct = [call for call in calls if call[0] == "sacct"]
+    assert [len(call[-1].split(",")) for call in sacct] == [500, 1]
+    assert {row["state"] for row in response["jobs"]} == {"COMPLETED"}
 
 
 def test_links_malformed_and_foreign_receipts_are_skipped(tmp_path, monkeypatch):

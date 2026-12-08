@@ -105,6 +105,24 @@ def _folders(data):
     return seen
 
 
+def left_out(listing, lead="This list stops at"):
+    """Say how many jobs an HPC jobs listing leaves out; "" when it has them all."""
+    if not listing.get("truncated"):
+        return ""
+    listed, total = len(listing.get("jobs") or ()), listing.get("total")
+    if isinstance(total, int) and not isinstance(total, bool) and total > listed:
+        return (
+            f"{lead} the newest {listed:,} of {total:,} recorded Inkly jobs; "
+            "the older ones are still on the HPC."
+        )
+    # Older HPC copies stop at 500 jobs and report no total.
+    return (
+        f"{lead} the newest {listed:,} recorded Inkly jobs; older ones are "
+        "still on the HPC. Update Inkly on the HPC in Connection settings to "
+        "list them."
+    )
+
+
 def search_summary(
     root, found, missing, replaced=0, originals=0, complete=True, copies=0
 ):
@@ -161,8 +179,24 @@ class Index:
 
     def __init__(self, path=None):
         self.path = path or state_path()
+        # The last list read or written, with the file's identity at the time.
+        # Job history looks up every shown row, so parsing the whole file per
+        # row made one refresh of a few thousand jobs take seconds.
+        self._cache = None
 
-    def _read(self):
+    def _identity(self):
+        try:
+            info = self.path.stat()
+        except OSError:
+            return None
+        return info.st_mtime_ns, info.st_size, info.st_ino
+
+    def _read(self, fresh=False):
+        """The saved list. Read-only callers share one parsed copy until the
+        file changes; `fresh` returns a private copy for _update to change."""
+        identity = self._identity()
+        if not fresh and identity and self._cache and self._cache[0] == identity:
+            return self._cache[1]
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError, UnicodeError):
@@ -171,11 +205,13 @@ class Index:
             data = {"version": 1, "folder": None, "handoffs": {}}
         if not isinstance(data.get("folders"), dict):
             data["folders"] = {}
+        if not fresh and identity:
+            self._cache = (identity, data)
         return data
 
     def _update(self, change):
         with _lock:
-            data = self._read()
+            data = self._read(fresh=True)
             change(data)
             # Compact legacy copy subfolders without losing project folders.
             data["folders"] = _folders(data)
@@ -201,6 +237,8 @@ class Index:
                 with os.fdopen(fd, "w", encoding="utf-8") as stream:
                     json.dump(data, stream, indent=1)
                 os.replace(name, self.path)
+                identity = self._identity()
+                self._cache = (identity, data) if identity else None
             finally:
                 Path(name).unlink(missing_ok=True)
 

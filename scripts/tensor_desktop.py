@@ -1870,6 +1870,17 @@ class DesktopApp:
                 + ", ".join(data["unavailable"])
                 + "); job states may show as UNKNOWN until the next check."
             )
+        if not data["from_history"] and data.get("truncated"):
+            self.log(
+                jobs.left_out(
+                    {
+                        "jobs": data.get("jobs", []),
+                        "truncated": True,
+                        "total": data.get("total"),
+                    },
+                    lead="Load my jobs looked only at",
+                )
+            )
         if data["paths"]:
             self.log(
                 f"Located {len(data['paths'])} job(s) ({len(set(self.files) - before)} new in the list). Checking their state; nothing is submitted."
@@ -2199,7 +2210,7 @@ class DesktopApp:
                 + "), so states may show as UNKNOWN."
             )
         if listing.get("truncated"):
-            summary += " Only the most recent jobs are listed."
+            summary += " " + jobs.left_out(listing)
         self.history_summary.configure(text=summary)
         folder = self.jobs_index.folder()
         self.copies_label.configure(

@@ -13,11 +13,13 @@ import re
 import stat
 import subprocess
 
-MAX_JOBS = 500
-# Bundle directories read at most, newest first; bounds a very old store.
-MAX_SCANNED = 5000
-# Job IDs per sacct call; keeps each command line short.
-ID_CHUNK = 100
+# Handoff folders read at most, most recently changed first. 20,000 list in a
+# few seconds and reply with about 7 MB, well inside the Desktop session's
+# 180-second and 96 MiB limits. A larger store lists its newest folders and
+# reports how many there are, so the reader is told that older jobs exist.
+MAX_SCANNED = 20000
+# Job IDs per sacct call; 500 IDs keep each command line near 5 KB.
+ID_CHUNK = 500
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.(?:gjf|com)", re.I)
 JOB_ID = re.compile(r"[0-9]{1,20}")
 SUBMISSIONS = {"PREPARED", "SUBMITTED", "SUBMISSION_UNKNOWN"}
@@ -60,7 +62,7 @@ def _receipts(root):
     try:
         info = root.lstat()
     except FileNotFoundError:
-        return [], False
+        return [], 0
     if not _owned(info, stat.S_ISDIR) or info.st_mode & 0o022:
         raise PermissionError("Job history requires protected, owned handoff storage")
     entries = []
@@ -84,7 +86,7 @@ def _receipts(root):
         if row:
             rows.append(row)
     rows.sort(key=lambda row: _moment(row["prepared_at"]), reverse=True)
-    return rows[:MAX_JOBS], len(rows) > MAX_JOBS or len(entries) > MAX_SCANNED
+    return rows, len(entries)
 
 
 def _receipt(entry):
@@ -192,8 +194,12 @@ def _queue(scheduler, directory, uid, ids):
 
 
 def list_jobs(scheduler, directory, root):
-    """Every recorded handoff, newest first, with its current Slurm state."""
-    receipts, truncated = _receipts(root)
+    """Every recorded handoff, newest first, with its current Slurm state.
+
+    `total` counts the handoff folders found; when it exceeds MAX_SCANNED only
+    the most recently changed ones are listed and `truncated` is true.
+    """
+    receipts, total = _receipts(root)
     ids = sorted({row["job_id"] for row in receipts if row["job_id"]}, key=int)
     unavailable, accounting, queue = [], {}, {}
     if ids:
@@ -242,6 +248,7 @@ def list_jobs(scheduler, directory, root):
     return {
         "jobs": jobs,
         "unavailable": unavailable,
-        "truncated": truncated,
+        "truncated": total > MAX_SCANNED,
+        "total": total,
         "observed_at": datetime.now(timezone.utc).isoformat(),
     }

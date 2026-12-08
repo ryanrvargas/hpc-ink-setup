@@ -93,13 +93,16 @@ def workflow(tmp_path, monkeypatch):
                     "capabilities": endpoint["capabilities"],
                 }
             if action == "jobs":
-                return {
+                listing = {
                     "bundle": bundle,
                     "jobs": [dict(job) for job in endpoint.get("jobs", [])],
                     "unavailable": [],
-                    "truncated": False,
+                    "truncated": endpoint.get("truncated", False),
                     "observed_at": "2026-11-15T12:00:00+00:00",
                 }
+                if "total" in endpoint:
+                    listing["total"] = endpoint["total"]
+                return listing
             if action == "input":
                 return {**endpoint["inputs"][bundle], "bundle": bundle}
             if action == "cancel":
@@ -576,6 +579,19 @@ def test_job_history_lists_every_recorded_job(workflow):
     c.history(SETTINGS)
     listing = [data for kind, data in w.events if kind == "history"][-1]
     assert [job["bundle"] for job in listing["jobs"]] == ["a" * 32, "b" * 32]
+
+
+def test_load_my_jobs_passes_on_how_much_the_listing_left_out(workflow):
+    w, c = workflow, workflow.controller
+    w.endpoint["capabilities"] += ["jobs"]
+    w.endpoint.update(
+        jobs=[hpc_job("a" * 32, "COMPLETED", ended_days=40)],
+        truncated=True,
+        total=20500,
+    )
+    c.load_jobs(SETTINGS)
+    found = [data for kind, data in w.events if kind == "jobs_found"][-1]
+    assert found["truncated"] is True and found["total"] == 20500
 
 
 @pytest.mark.parametrize("operation", ["load_jobs", "history"])
@@ -3305,6 +3321,47 @@ def test_native_resource_entries_are_parsed_in_gb(cpus, memory, expected):
     else:
         with pytest.raises(ValueError, match=expected):
             gui.parse_resource_entries(cpus, memory, prefill)
+
+
+@native_display
+def test_native_job_lists_say_how_many_jobs_they_leave_out(
+    workflow, tmp_path, monkeypatch
+):
+    w = workflow
+    w.endpoint["capabilities"] += ["jobs", "input"]
+    w.endpoint.update(
+        jobs=[
+            hpc_job("a" * 32, "COMPLETED", "water.gjf", ended_days=1),
+            hpc_job("e" * 32, "COMPLETED", "old.gjf", ended_days=60),
+        ],
+        truncated=True,
+        total=20500,
+    )
+    gui, app = setup_window(w, tmp_path, monkeypatch)
+    w.controller.emit = lambda kind, data: app.events.put((kind, data))
+    monkeypatch.setattr(app, "ask_missing", lambda *a: "skip")
+    try:
+        app.history_button.invoke()
+        pump(app)
+        summary = app.history_summary.cget("text")
+        assert "of 2 recorded Inkly job(s)" in summary
+        assert "newest 2 of 20,500 recorded Inkly jobs" in summary
+        # An older HPC copy stops at 500 jobs and reports no total.
+        del w.endpoint["total"]
+        app.history_refresh.invoke()
+        pump(app)
+        summary = app.history_summary.cget("text")
+        assert "Update Inkly on the HPC in Connection settings" in summary
+        app.load_button.invoke()
+        pump(app)
+        assert "Load my jobs looked only at the newest 2 recorded" in activity(app)
+        # A complete listing says nothing extra.
+        w.endpoint["truncated"] = False
+        app.history_refresh.invoke()
+        pump(app)
+        assert "This list stops" not in app.history_summary.cget("text")
+    finally:
+        app.close()
 
 
 def setup_window(workflow, tmp_path, monkeypatch):

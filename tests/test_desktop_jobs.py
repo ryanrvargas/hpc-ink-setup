@@ -179,6 +179,24 @@ def test_a_failed_save_leaves_the_known_list_unchanged(tmp_path, monkeypatch):
     assert not index.is_replaced("a" * 32)
 
 
+def test_left_out_names_how_many_jobs_a_cut_listing_leaves_out():
+    listed = [job("COMPLETED", days=1)] * 3
+    assert jobs.left_out({"jobs": listed, "truncated": False, "total": 3}) == ""
+    assert jobs.left_out({"jobs": listed, "truncated": True, "total": 20500}) == (
+        "This list stops at the newest 3 of 20,500 recorded Inkly jobs; "
+        "the older ones are still on the HPC."
+    )
+    # Older HPC copies stop at 500 jobs and report no total.
+    older = jobs.left_out({"jobs": listed, "truncated": True}, lead="Load my jobs saw")
+    assert older.startswith("Load my jobs saw the newest 3 recorded Inkly jobs;")
+    assert older.endswith(
+        "Update Inkly on the HPC in Connection settings to list them."
+    )
+    assert jobs.left_out({"jobs": listed, "truncated": True, "total": True}) == (
+        jobs.left_out({"jobs": listed, "truncated": True})
+    )
+
+
 def test_copies_get_one_folder_per_job_and_safe_names(tmp_path):
     first = jobs.copy_path(tmp_path, {"name": "water.gjf", "bundle": "a" * 32})
     second = jobs.copy_path(tmp_path, {"name": "water.gjf", "bundle": "b" * 32})

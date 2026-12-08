@@ -955,6 +955,8 @@ class DesktopController:
                 "settings": settings,
                 "jobs": all_jobs,
                 "unavailable": listing.get("unavailable", []),
+                "truncated": bool(listing.get("truncated")),
+                "total": listing.get("total"),
                 "from_history": from_history,
             },
         )

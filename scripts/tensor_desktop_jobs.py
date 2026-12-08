@@ -105,6 +105,24 @@ def _folders(data):
     return seen
 
 
+def left_out(listing, lead="This list stops at"):
+    """Say how many jobs an HPC jobs listing leaves out; "" when it has them all."""
+    if not listing.get("truncated"):
+        return ""
+    listed, total = len(listing.get("jobs") or ()), listing.get("total")
+    if isinstance(total, int) and not isinstance(total, bool) and total > listed:
+        return (
+            f"{lead} the newest {listed:,} of {total:,} recorded Inkly jobs; "
+            "the older ones are still on the HPC."
+        )
+    # Older HPC copies stop at 500 jobs and report no total.
+    return (
+        f"{lead} the newest {listed:,} recorded Inkly jobs; older ones are "
+        "still on the HPC. Update Inkly on the HPC in Connection settings to "
+        "list them."
+    )
+
+
 def search_summary(
     root, found, missing, replaced=0, originals=0, complete=True, copies=0
 ):

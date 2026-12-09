@@ -364,6 +364,36 @@ class Session:
         self.process.stderr.close()
 
 
+def _publish(temporary, path):
+    """Give the complete temporary file its final name, never replacing a file.
+
+    A hard link does this atomically on Windows, Linux and macOS. FAT32 and
+    exFAT, the usual formats of USB flash drives, have no hard links: Windows
+    answers "Incorrect function" (WinError 1) and Linux "Operation not
+    permitted". Those drives get a rename that also refuses an existing name.
+    """
+    try:
+        os.link(temporary, path)
+        return
+    except FileExistsError:
+        raise
+    except OSError:
+        pass  # No hard links here; a real problem fails the rename below too.
+    if os.name == "nt":
+        # MoveFileEx without MOVEFILE_REPLACE_EXISTING: atomic, and it fails
+        # with FileExistsError if the name is taken.
+        os.rename(temporary, path)
+        return
+    # A POSIX rename replaces silently, so first claim the name with an empty
+    # file (O_EXCL fails if it exists), then swap the complete file over it.
+    os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+    try:
+        os.replace(temporary, path)
+    except BaseException:
+        Path(path).unlink(missing_ok=True)  # Still the empty placeholder.
+        raise
+
+
 def retrieve(response, output):
     name = response["name"]
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.log", name):
@@ -379,8 +409,8 @@ def retrieve(response, output):
             out.write(data)
             out.flush()
             os.fsync(out.fileno())
-        # Atomic publication, with no overwrite on Windows or Linux.
-        os.link(temporary, path)
+        # Atomic publication that never overwrites, also on flash drives.
+        _publish(temporary, path)
     finally:
         Path(temporary).unlink(missing_ok=True)
     return path

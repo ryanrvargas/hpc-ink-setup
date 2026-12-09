@@ -35,6 +35,32 @@ jobs:
           python-version: "3.11"
       - name: Install desktop build and test tools
         run: python -m pip install -r scripts/windows/requirements-build.txt pytest==8.4.2
+      - name: Make FAT32 and exFAT volumes like USB flash drives
+        shell: pwsh
+        run: |
+          # Returned logs must save on drives without hard links too; the
+          # handoff tests below write to these volumes.
+          $letters = [char[]](90..71) | Where-Object { -not (Test-Path "$($_):\") }
+          $folders = @()
+          foreach ($format in 'FAT32', 'exFAT') {
+              $letter = $letters[$folders.Count]
+              $disk = Join-Path $env:RUNNER_TEMP "$format.vhdx"
+              $script = Join-Path $env:RUNNER_TEMP "$format.txt"
+              @(
+                  "create vdisk file=`"$disk`" maximum=128 type=expandable"
+                  'attach vdisk'
+                  'create partition primary'
+                  "format fs=$format quick label=INKLY$format"
+                  "assign letter=$letter"
+              ) | Set-Content -Encoding ascii $script
+              diskpart /s $script
+              if ($LASTEXITCODE -ne 0) { throw "diskpart could not make the $format volume" }
+              $made = (Get-Volume -DriveLetter $letter).FileSystem
+              if ($made -ne $format) { throw "Expected $format on $($letter):, got $made" }
+              $folders += "$($letter):\"
+          }
+          "INKLY_TEST_NO_HARDLINK_DIRS=$($folders -join ';')" >> $env:GITHUB_ENV
+          Write-Output "Handoff tests also save returned logs on: $($folders -join ' ')"
       - name: Test Windows handoff and native GUI
         run: python -m pytest -q tests/test_desktop_diagnostics.py tests/test_desktop_safety_regressions.py tests/test_tensor_bridge.py tests/test_tensor_picker.py tests/test_tensor_desktop.py tests/test_desktop_notify.py tests/test_desktop_updates.py tests/test_windows_tensor_launcher.py tests/test_windows_desktop_download.py
       - name: Build desktop application

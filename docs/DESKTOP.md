@@ -223,9 +223,10 @@ succeed.
    logs. A **RETURNED** row has a verified local result. Select that row and
    choose **Open results folder**, then import the logs in TENSOR's
    **Analysis & 3D view → Add logs**, or use the researcher's analysis tools.
-   Each log is saved as `NAME.log` in a `returned` folder beside its input.
-   Logs come back only while Desktop is open and watching; after closing it,
-   choose **Load my jobs** and then **Check & return results**.
+   Each log is saved as `NAME.log` in a `returned` folder beside its input,
+   including inputs on a USB flash drive (FAT32 or exFAT). Logs come back
+   only while Desktop is open and watching; after closing it, choose
+   **Load my jobs** and then **Check & return results**.
 
 While the app watches, Windows shows a notification when a job returns or
 ends without a result (failed, timed out, out of memory and similar), and the

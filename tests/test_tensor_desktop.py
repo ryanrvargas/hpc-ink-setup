@@ -945,6 +945,25 @@ def test_approved_batch_uses_same_connection_and_returns_both_logs(workflow):
     assert actions(w).count("prepare") == 2 and actions(w).count("submit") == 2
 
 
+def test_returns_logs_beside_inputs_on_a_flash_drive(workflow, monkeypatch):
+    # FAT32 and exFAT flash drives have no hard links; Windows answers
+    # WinError 1 "Incorrect function", which used to stop every return.
+    def link(*args):
+        raise OSError(22, "Incorrect function")
+
+    monkeypatch.setattr(os, "link", link)
+    w = workflow
+    w.controller.preview(w.paths, SETTINGS)
+    w.controller.submit(w.controller.review()["id"], True)
+    returned = w.paths[0].parent / "returned"
+    assert sorted(path.name for path in returned.iterdir()) == sorted(
+        path.with_suffix(".log").name for path in w.paths
+    )
+    rows = [data for kind, data in w.events if kind == "row"]
+    assert [row["state"] for row in rows].count("RETURNED") == 2
+    assert not [data for kind, data in w.events if kind == "error"]
+
+
 @pytest.mark.parametrize(
     "change", ["input", "resources", "script", "output", "unknown"]
 )

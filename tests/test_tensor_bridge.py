@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 from types import SimpleNamespace
+import uuid
 
 import pytest
 
@@ -84,6 +85,30 @@ def test_failed_fallback_leaves_no_placeholder(monkeypatch, tmp_path):
     with pytest.raises(OSError, match="Input/output"):
         bridge.retrieve(response(), tmp_path)
     assert not list(tmp_path.iterdir())
+
+
+NO_HARDLINK_DIRS = [
+    Path(value)
+    for value in os.environ.get("INKLY_TEST_NO_HARDLINK_DIRS", "").split(os.pathsep)
+    if value
+]
+
+
+@pytest.mark.skipif(
+    not NO_HARDLINK_DIRS,
+    reason="Set INKLY_TEST_NO_HARDLINK_DIRS to folders on FAT32 or exFAT volumes",
+)
+@pytest.mark.parametrize("volume", NO_HARDLINK_DIRS, ids=str)
+def test_retrieve_on_real_fat_and_exfat_volumes(volume):
+    output = volume / f"inkly-test-{uuid.uuid4().hex[:8]}" / "returned"
+    output.mkdir(parents=True)
+    probe = output.parent / "probe"
+    probe.write_bytes(b"")
+    # Prove this volume refuses hard links, as a flash drive does.
+    with pytest.raises(OSError) as refused:
+        os.link(probe, output.parent / "probe-link")
+    assert not isinstance(refused.value, FileExistsError)
+    assert_saves_once(output)
 
 
 @pytest.mark.parametrize("name", ["../bad.log", "C:\\bad.log", "-bad.log", "bad.gjf"])

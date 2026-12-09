@@ -16,11 +16,11 @@ ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "scripts/windows/get_inklydesktop_test.ps1"
 SYNTHETIC = b"synthetic fixture, never executed"
 DIGEST = hashlib.sha256(SYNTHETIC).hexdigest()
-BUILD = "Inkly/DesktopBuilds/0.6.3"
-RELEASE = "https://github.com/thealice-lab/hpc-ink-setup/releases/tag/desktop-v0.6.3"
+BUILD = "Inkly/DesktopBuilds/0.6.4"
+RELEASE = "https://github.com/thealice-lab/hpc-ink-setup/releases/tag/desktop-v0.6.4"
 DOWNLOAD = (
     "https://github.com/thealice-lab/hpc-ink-setup/releases/download/"
-    "desktop-v0.6.3/InklyDesktop-0.6.3-windows.zip"
+    "desktop-v0.6.4/InklyDesktop-0.6.4-windows.zip"
 )
 
 

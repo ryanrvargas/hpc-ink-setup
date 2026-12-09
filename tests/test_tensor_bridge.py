@@ -1,13 +1,16 @@
 """Transport tests require no network, passwords, model or Gaussian license."""
 
 import base64
+import errno
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 from types import SimpleNamespace
+import uuid
 
 import pytest
 
@@ -38,6 +41,74 @@ def test_atomic_retrieve_checks_digest_and_never_overwrites(tmp_path):
     with pytest.raises(ValueError, match="checksum"):
         bridge.retrieve(value, tmp_path)
     assert not list(tmp_path.glob(".tensor-*"))
+
+
+def assert_saves_once(output):
+    """retrieve() saves a verified log, refuses a second one, leaves no temp."""
+    value = response()
+    path = bridge.retrieve(value, output)
+    assert path == output / "molecule_1.log"
+    assert path.read_bytes() == b"public synthetic output"
+    with pytest.raises(FileExistsError):
+        bridge.retrieve(response(b"different"), output)
+    assert path.read_bytes() == b"public synthetic output"
+    assert sorted(item.name for item in output.iterdir()) == ["molecule_1.log"]
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        OSError(errno.EINVAL, "Incorrect function"),  # Windows: FAT32, exFAT
+        PermissionError(errno.EPERM, "Operation not permitted"),  # Linux vfat
+        OSError(errno.ENOTSUP, "Operation not supported"),  # macOS exFAT
+    ],
+)
+def test_retrieve_on_drives_without_hard_links(monkeypatch, tmp_path, refusal):
+    # USB flash drives are usually FAT32 or exFAT, which have no hard links.
+    def link(*args):
+        raise refusal
+
+    monkeypatch.setattr(bridge.os, "link", link)
+    assert_saves_once(tmp_path / "returned")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows renames without a placeholder")
+def test_failed_fallback_leaves_no_placeholder(monkeypatch, tmp_path):
+    def link(*args):
+        raise PermissionError(errno.EPERM, "Operation not permitted")
+
+    def replace(*args):
+        raise OSError(errno.EIO, "Input/output error")
+
+    monkeypatch.setattr(bridge.os, "link", link)
+    monkeypatch.setattr(bridge.os, "replace", replace)
+    with pytest.raises(OSError, match="Input/output"):
+        bridge.retrieve(response(), tmp_path)
+    assert not list(tmp_path.iterdir())
+
+
+NO_HARDLINK_DIRS = [
+    Path(value)
+    for value in os.environ.get("INKLY_TEST_NO_HARDLINK_DIRS", "").split(os.pathsep)
+    if value
+]
+
+
+@pytest.mark.skipif(
+    not NO_HARDLINK_DIRS,
+    reason="Set INKLY_TEST_NO_HARDLINK_DIRS to folders on FAT32 or exFAT volumes",
+)
+@pytest.mark.parametrize("volume", NO_HARDLINK_DIRS, ids=str)
+def test_retrieve_on_real_fat_and_exfat_volumes(volume):
+    output = volume / f"inkly-test-{uuid.uuid4().hex[:8]}" / "returned"
+    output.mkdir(parents=True)
+    probe = output.parent / "probe"
+    probe.write_bytes(b"")
+    # Prove this volume refuses hard links, as a flash drive does.
+    with pytest.raises(OSError) as refused:
+        os.link(probe, output.parent / "probe-link")
+    assert not isinstance(refused.value, FileExistsError)
+    assert_saves_once(output)
 
 
 @pytest.mark.parametrize("name", ["../bad.log", "C:\\bad.log", "-bad.log", "bad.gjf"])

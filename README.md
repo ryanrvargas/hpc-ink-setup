@@ -121,6 +121,20 @@ data. It runs only fixed, read-only commands, shows job details only for your
 own jobs, never reads job names, and lists the commands it used after the
 answer. See [Live Slurm answers in `ink`](docs/INK_SLURM.md).
 
+### 7. Cluster discovery
+
+`ink cluster probe` works out what a Slurm cluster offers and what you may
+use there:
+- partitions, node types and GPUs;
+- your accounts, QOS and limits;
+- the module system, and the Gaussian and ORCA modules.
+
+It only reads. It saves the result privately in `~/.inkly/cluster/`, and
+reports anything the site doesn't let it see. See
+[Cluster discovery](docs/CLUSTER_DISCOVERY.md). For administrators,
+[What Inkly runs on your cluster](docs/WHAT-INKLY-RUNS.md) lists every
+command.
+
 ## Architecture Overview
 
 At a high level, Inkly works like this:

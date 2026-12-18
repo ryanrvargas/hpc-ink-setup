@@ -45,6 +45,7 @@ CAPABILITIES = (
     "input",
     "revise_script",
     "check_submission",
+    "cluster",
 )
 # Slurm accounting can lag scancel by a moment; re-read briefly, never retry it.
 CANCEL_STATUS_READS = 5
@@ -439,6 +440,15 @@ def handle(request, root=None):
             "version": __version__,
             "capabilities": list(CAPABILITIES),
         }
+    if action == "cluster":
+        # Bundle-independent. Reads the saved check; "probe": true first runs
+        # the fixed read-only checks again and saves them.
+        from inkly.discovery.report import cluster_report
+
+        fresh = request.get("probe", False)
+        if type(fresh) is not bool:
+            raise ValueError("probe must be true or false")
+        return {"bundle": bundle, **cluster_report(fresh)}
     if action == "jobs":
         # Read-only listing of recorded handoffs; never creates the store.
         return {

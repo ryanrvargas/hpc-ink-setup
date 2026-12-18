@@ -105,6 +105,36 @@ def test_restricted_account_commands_are_explained(monkeypatch):
     assert "partition rules (who may use each partition)" in text
 
 
+def test_summary_shows_limits_on_a_job_s_share_of_a_node(monkeypatch):
+    facts, access, _ = load_cluster("riverbend", monkeypatch)
+    plain = cli.summary(facts, access)
+    assert "per node" not in plain
+    capped = next(item for item in facts["partitions"] if item["name"] == "debug")
+    capped["max_cpus_per_node"] = 16
+    capped["max_mem_per_node_mib"] = 64125
+    line = next(
+        row for row in cli.summary(facts, access).splitlines() if "  debug" in row
+    )
+    assert "at most 16 CPUs and 63 GiB per node" in line
+    capped["max_mem_per_node_mib"] = None
+    line = next(
+        row for row in cli.summary(facts, access).splitlines() if "  debug" in row
+    )
+    assert "at most 16 CPUs per node" in line
+
+
+def test_summary_says_when_a_program_is_not_installed(monkeypatch):
+    facts, access, _ = load_cluster("riverbend", monkeypatch)
+    facts["programs"].pop("orca", None)
+    text = cli.summary(facts, access)
+    assert "  orca: not found" in text
+    assert "gaussian: not found" not in text
+    facts["programs"].pop("gaussian")
+    assert "  gaussian: not found" in cli.summary(facts, access)
+    facts["modules"]["system"] = None
+    assert "not found" not in cli.summary(facts, access)
+
+
 def test_ink_routes_cluster_without_loading_the_model(monkeypatch, capsys):
     from inkly import ink_core
 

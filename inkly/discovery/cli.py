@@ -42,6 +42,16 @@ def _node_types(partition) -> str:
     return "; ".join(parts) or "node types unknown"
 
 
+def _caps(partition) -> str:
+    """Limits on one job's share of a node, when the partition sets any."""
+    parts = []
+    if partition.get("max_cpus_per_node"):
+        parts.append(f"{partition['max_cpus_per_node']} CPUs")
+    if partition.get("max_mem_per_node_mib"):
+        parts.append(_memory(partition["max_mem_per_node_mib"]))
+    return f"; at most {' and '.join(parts)} per node" if parts else ""
+
+
 def summary(facts: dict, access: dict, saved=None) -> str:
     """Plain-language summary of a probe for the terminal."""
     lines = []
@@ -73,7 +83,7 @@ def summary(facts: dict, access: dict, saved=None) -> str:
         limit = partition.get("max_time") or "?"
         lines.append(
             f"  {partition['name']}{default}  max {limit}  {_node_types(partition)}"
-            f"  -> {answer}{reason}"
+            f"{_caps(partition)}  -> {answer}{reason}"
         )
 
     lines.append("")
@@ -118,6 +128,10 @@ def summary(facts: dict, access: dict, saved=None) -> str:
         if program.get("scratch"):
             text += f", scratch {program['scratch']}"
         lines.append(text)
+    if modules.get("system"):
+        for name in probe_module.INSPECTED_PROGRAMS:
+            if name not in facts.get("programs", {}):
+                lines.append(f"  {name}: not found")
     others = sorted(
         name
         for name in facts.get("programs", {})

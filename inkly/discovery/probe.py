@@ -345,6 +345,20 @@ def probe(
         )
         for partition in partitions
     }
+    # Keep only the groups that matter here: the ones a partition is limited to
+    # and the Gaussian license group. The rest of the person's groups (courses,
+    # campus services) are not needed and are not saved.
+    needed_groups = {
+        name
+        for partition in partitions
+        for name in partition.get("allow_groups", [])
+        if name.upper() != "ALL"
+    }
+    needed_groups |= {
+        program["license_group"]
+        for program in programs.values()
+        if program.get("license_group")
+    }
     access = {
         "schema_version": SCHEMA_VERSION,
         "cluster": cluster,
@@ -356,7 +370,7 @@ def probe(
         "associations": associations,
         "qos": my_qos,
         "qos_limits": {name: all_limits[name] for name in my_qos if name in all_limits},
-        "groups": my_groups,
+        "groups": [name for name in my_groups if name in needed_groups],
         "partitions": usable,
         "storage": places,
         "unavailable": access_unavailable,

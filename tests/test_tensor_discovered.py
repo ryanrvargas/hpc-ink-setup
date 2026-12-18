@@ -155,3 +155,157 @@ def test_the_unprobed_cluster_error_points_to_the_probe(tmp_path, monkeypatch):
     monkeypatch.setattr(tensor, "resolve_cluster_profile", lambda: None)
     with pytest.raises(ValueError, match="ink cluster probe"):
         tensor.handle(request_for(), tmp_path / "bundles")
+
+
+def completed(args, code=0, out="", err=""):
+    return subprocess.CompletedProcess(args, code, out, err)
+
+
+def test_slurm_is_asked_to_check_the_script_and_agrees(discovered, monkeypatch):
+    root, _, _ = discovered
+    seen = []
+
+    def scheduler(args, directory):
+        seen.append(args)
+        return completed(args, 0, "", "sbatch: Job 1 to start at 2026-12-19T01:00:00\n")
+
+    monkeypatch.setattr(tensor, "_scheduler", scheduler)
+    result = tensor.handle(request_for(), root)
+    assert seen == [
+        ["sbatch", "--test-only", "--comment=inkly:" + "c" * 32, "job.sbatch"]
+    ]
+    assert result["slurm_check"]["result"] == "accepted"
+    saved = json.loads((root / ("c" * 32) / "receipt.json").read_text())
+    assert saved["slurm_check"] == result["slurm_check"]
+
+
+def test_a_script_slurm_refuses_leaves_nothing_behind(discovered, monkeypatch):
+    root, _, _ = discovered
+    monkeypatch.setattr(
+        tensor,
+        "_scheduler",
+        lambda args, directory: completed(
+            args,
+            1,
+            "",
+            "sbatch: error: Batch job submission failed: Invalid account or "
+            "account/partition combination specified\n",
+        ),
+    )
+    with pytest.raises(
+        ValueError, match="Slurm would refuse this script: Invalid account"
+    ):
+        tensor.handle(request_for(), root)
+    assert not (root / ("c" * 32)).exists()
+    # The same bundle name can be prepared again once the cause is fixed.
+    monkeypatch.setattr(
+        tensor, "_scheduler", lambda args, directory: completed(args, 0)
+    )
+    assert tensor.handle(request_for(), root)["slurm_check"]["result"] == "accepted"
+
+
+def test_an_unreachable_controller_is_recorded_not_fatal(discovered, monkeypatch):
+    root, _, _ = discovered
+    monkeypatch.setattr(
+        tensor,
+        "_scheduler",
+        lambda args, directory: completed(
+            args,
+            1,
+            "",
+            "sbatch: error: Unable to contact slurm controller (connect failure)\n",
+        ),
+    )
+    result = tensor.handle(request_for(), root)
+    assert result["slurm_check"]["result"] == "unavailable"
+    assert result["first_run"] is True
+
+
+def test_a_bundled_profile_is_not_checked_with_slurm_at_prepare(tmp_path, monkeypatch):
+    monkeypatch.setenv("INKLY_CLUSTER_PROFILE_NAME", "cuttlefish")
+
+    def scheduler(args, directory):
+        raise AssertionError(f"unexpected scheduler call: {args}")
+
+    monkeypatch.setattr(tensor, "_scheduler", scheduler)
+    result = tensor.handle(request_for(), tmp_path / "bundles")
+    assert "slurm_check" not in result
+
+
+def test_a_returned_result_records_the_run_and_ends_the_first_run(
+    discovered, monkeypatch
+):
+    root, _, _ = discovered
+    monkeypatch.setattr(
+        tensor, "_scheduler", lambda args, directory: completed(args, 0)
+    )
+    tensor.handle(request_for(), root)
+    monkeypatch.setattr(
+        tensor, "_scheduler", lambda args, directory: completed(args, 0, "55\n")
+    )
+    tensor.handle(
+        {
+            "bundle": "c" * 32,
+            "action": "submit",
+            "confirm": True,
+            "confirm_first_run": True,
+        },
+        root,
+    )
+    log = root / ("c" * 32) / "sample_1.log"
+    monkeypatch.setattr(
+        tensor,
+        "_scheduler",
+        lambda args, directory: completed(args, 0, "55|COMPLETED|0:0|\n"),
+    )
+    fetch = {"bundle": "c" * 32, "action": "fetch"}
+    tensor._write(log, b"Normal termination of Gaussian\n")
+    with pytest.raises(ValueError, match="incomplete"):
+        tensor.handle(fetch, root)
+    assert store.load_recipes("riverbend")["programs"] == {}
+    log.write_bytes(b"Normal termination of Gaussian\n" * 2)
+    tensor.handle(fetch, root)
+    entry = store.load_recipes("riverbend")["programs"]["gaussian"]
+    assert entry["level"] == "ran" and entry["module"] == "gaussian/g16.C02"
+    monkeypatch.setattr(
+        tensor, "_scheduler", lambda args, directory: completed(args, 0)
+    )
+    later = tensor.handle(request_for(bundle="d" * 32), root)
+    assert later["first_run"] is False
+
+
+def test_a_recipes_folder_that_cannot_be_written_does_not_block_the_result(
+    discovered, monkeypatch
+):
+    root, _, _ = discovered
+    monkeypatch.setattr(
+        tensor, "_scheduler", lambda args, directory: completed(args, 0)
+    )
+    tensor.handle(request_for(), root)
+    monkeypatch.setattr(
+        tensor, "_scheduler", lambda args, directory: completed(args, 0, "55\n")
+    )
+    tensor.handle(
+        {
+            "bundle": "c" * 32,
+            "action": "submit",
+            "confirm": True,
+            "confirm_first_run": True,
+        },
+        root,
+    )
+    tensor._write(
+        root / ("c" * 32) / "sample_1.log", b"Normal termination of Gaussian\n" * 2
+    )
+    monkeypatch.setattr(
+        tensor,
+        "_scheduler",
+        lambda args, directory: completed(args, 0, "55|COMPLETED|0:0|\n"),
+    )
+
+    def refuse(*args):
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr(store, "record_run", refuse)
+    result = tensor.handle({"bundle": "c" * 32, "action": "fetch"}, root)
+    assert result["name"] == "sample_1.log"

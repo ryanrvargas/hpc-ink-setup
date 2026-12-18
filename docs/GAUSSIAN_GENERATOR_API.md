@@ -2,8 +2,9 @@
 
 ## Purpose
 
-Generate a Cuttlefish Gaussian 16 Slurm script from a validated
-job specification and a trusted cluster profile.
+Generate a Gaussian 16 Slurm script from a validated job
+specification and a trusted cluster profile, for any Slurm cluster
+that has one (see [CLUSTER_PROFILES.md](CLUSTER_PROFILES.md)).
 
 The language model should interpret the user's request, but it
 must not invent the Slurm commands. The deterministic generator
@@ -13,6 +14,15 @@ is responsible for producing the script.
 
 - `inkly.gaussian.job_spec.GaussianJobSpec`
 - `inkly.gaussian.sbatch.generate_sbatch(spec, profile)`
+- `inkly.gaussian.sbatch.gaussian_target(profile)`: the validated
+  settings the generator uses (`GaussianTarget`). Raises `ValueError`
+  for a profile it would refuse.
+
+`generate_sbatch` also accepts `account=` and `qos=`: the submitter's
+Slurm account and QOS, written after the partition. They are not read
+from the profile, because they belong to the person, not the cluster.
+Without them Slurm uses the person's defaults. Unsafe names raise
+`ValueError`.
 
 ### GaussianJobSpec
 
@@ -51,16 +61,17 @@ Path("job.sbatch").write_text(script, encoding="utf-8")
 
 This example generates a file only. It does not submit a job.
 
-## Cuttlefish Rules
+## Generator Rules
 
-The generator uses the trusted Cuttlefish profile for:
+The generator uses the cluster's trusted profile for:
 
 - Verified Slurm partition and Gaussian module.
+- The Gaussian license group check, when the site has a group.
 - One Slurm task with the requested CPU allocation.
 - Dynamic CPU selection from allocated physical cores.
 - Per-user Gaussian scratch.
 - Gaussian internal memory capped by the configured fraction,
-  currently 75% of requested Slurm memory.
+  at most 75% of requested Slurm memory (75% on Cuttlefish).
 - Single-node Gaussian 16 execution.
 
 ## Input Preservation
@@ -81,7 +92,7 @@ Member 2 should:
 1. Interpret the user request.
 2. Resolve missing or ambiguous resources.
 3. Create a GaussianJobSpec.
-4. Load the trusted Cuttlefish profile.
+4. Load the cluster's trusted profile.
 5. Call generate_sbatch(spec, profile).
 6. Present the generated script for review or submission.
 

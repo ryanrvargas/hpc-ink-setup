@@ -179,15 +179,34 @@ uses it from then on.
 
 - **Other HPCs:** setup works on any Linux HPC whose login nodes have bash 4
   or newer, Git, Python 3.9 or newer with `venv`, and access to GitHub and
-  PyPI. Submitting jobs also needs a cluster profile: Inkly includes one for
-  Cuttlefish, and you can add one for another cluster (see
-  [CLUSTER_PROFILES.md](CLUSTER_PROFILES.md)). The shared-logging defaults are specific to the Cuttlefish lab
+  PyPI. Submitting jobs also needs to know the cluster: Inkly includes a
+  profile for Cuttlefish; for another Slurm cluster, run `ink cluster probe`
+  there (see [CLUSTER_DISCOVERY.md](CLUSTER_DISCOVERY.md)) or add a profile (see
+  [CLUSTER_PROFILES.md](CLUSTER_PROFILES.md)). The first job on a probed cluster
+  is confirmed separately. The shared-logging defaults are specific to the Cuttlefish lab
   and report "unavailable" elsewhere.
 - **Running Desktop from source:** setup installs the checkout's committed
   `HEAD`, which must already be on GitHub. A packaged Desktop installs the
   commit it was built from.
 
 ## First calculation
+
+**Cluster** (beside Job details) shows what Inkly knows about the cluster: its
+partitions and whether you can use them, your accounts and QOS, the Gaussian
+and ORCA modules, and whether each program has only been found, has run
+correctly with Inkly, or is covered by a reviewed profile. **Check again** runs
+the same fixed read-only checks as `ink cluster probe` on the HPC, after you
+confirm, and saves the result. It needs an HPC copy of Inkly that offers the
+`cluster` operation; otherwise Desktop says to update it. The window is shown
+on your computer only and is not written to the diagnostic log.
+
+**Add a test calculation…**, in the same window, saves a tiny Gaussian input
+(water, Hartree-Fock with STO-3G, one CPU) and adds it to your list. It is an
+ordinary input: you preview it, review the script and confirm it, and on a
+cluster Inkly has only probed, the first job is confirmed separately. When it
+returns correctly, Inkly records that Gaussian works with that module there, so
+later jobs no longer need the extra confirmation. Nothing is submitted until
+you confirm.
 
 Use **Test connection** beside Connection settings before adding inputs. It
 signs in through the configured SSH connection and asks the Inkly endpoint for

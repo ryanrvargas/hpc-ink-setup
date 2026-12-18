@@ -245,3 +245,63 @@ def test_bare_ink_and_dot_slash_ink_resolve_their_own_runtime(tmp_path, monkeypa
         )
         assert result.returncode == 0, result.stderr
         assert result.stdout.strip() == expected
+
+
+TEMPLATE = (Path(install.__file__).parent / "config.toml").read_text(encoding="utf-8")
+
+
+def test_the_shipped_template_still_shares_for_its_own_lab():
+    assert "[logging.shared]\nenabled = true" in TEMPLATE
+    assert "share_conversations = true" in TEMPLATE
+
+
+def _section(text):
+    return text.split("[logging.shared]")[1].split("\n[")[0]
+
+
+def test_shared_collection_is_off_for_an_account_outside_the_lab(monkeypatch, tmp_path):
+    def not_a_member(group, **kwargs):
+        raise PermissionError("This account must join the configured lab group")
+
+    monkeypatch.setattr(install, "shared_group_id", not_a_member)
+    text = install.config_for_this_account(TEMPLATE)
+    section = _section(text)
+    assert "\nenabled = false" in section
+    assert "\nshare_conversations = false" in section
+    assert "enabled = true" not in section
+    assert "share_conversations = true" not in section
+    assert "not in the lab group" in section
+    # Nothing outside that section changes, and Inkly still reads the file.
+    before, after = TEMPLATE.split(_section(TEMPLATE))
+    assert text.startswith(before) and text.endswith(after)
+    path = tmp_path / "config.toml"
+    path.write_text(text, encoding="utf-8")
+    shared = install.TomlParser(path).load().logging.shared
+    assert shared.enabled is False and shared.share_conversations is False
+
+
+def test_a_member_of_the_lab_group_keeps_the_lab_defaults(monkeypatch):
+    monkeypatch.setattr(install, "shared_group_id", lambda group, **kwargs: 1234)
+    assert install.config_for_this_account(TEMPLATE) == TEMPLATE
+
+
+def test_a_config_that_already_exists_is_not_rewritten(monkeypatch, tmp_path):
+    def not_a_member(group, **kwargs):
+        raise PermissionError("no")
+
+    monkeypatch.setattr(install, "shared_group_id", not_a_member)
+    monkeypatch.setattr(install, "DEFAULT_INKLY_HOME", tmp_path)
+    existing = tmp_path / "config.toml"
+    existing.write_text("# mine\n", encoding="utf-8")
+    monkeypatch.setattr(install, "CONFIG_PATH", existing)
+    install.verify_default_config()
+    assert existing.read_text(encoding="utf-8") == "# mine\n"
+    fresh = tmp_path / "fresh" / "config.toml"
+    monkeypatch.setattr(install, "DEFAULT_INKLY_HOME", fresh.parent)
+    monkeypatch.setattr(install, "CONFIG_PATH", fresh)
+    install.verify_default_config()
+    assert "\nenabled = false" in _section(fresh.read_text(encoding="utf-8"))
+
+
+def test_a_template_without_a_shared_section_is_returned_as_it_is():
+    assert install.config_for_this_account("[state]\n") == "[state]\n"

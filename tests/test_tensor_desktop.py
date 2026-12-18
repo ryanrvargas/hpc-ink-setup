@@ -92,6 +92,9 @@ def workflow(tmp_path, monkeypatch):
                     "version": endpoint.get("version", "0.4.2"),
                     "capabilities": endpoint["capabilities"],
                 }
+            if action == "cluster":
+                endpoint.setdefault("cluster_requests", []).append(dict(request))
+                return {**endpoint["cluster"], "bundle": bundle}
             if action == "jobs":
                 listing = {
                     "bundle": bundle,
@@ -4683,5 +4686,157 @@ def test_native_window_asks_separately_for_a_first_run(workflow, tmp_path, monke
         app.review = w.controller.review()
         app.submit_button.invoke()
         assert scheduled == [("submit", w.controller.review_id, True, True)]
+    finally:
+        app.close()
+
+
+CLUSTER_REPORT = {
+    "bundle": "x",
+    "found": True,
+    "cluster": "riverbend",
+    "checked": "2026-12-18T12:00:00Z",
+    "profile": None,
+    "summary": "Cluster: riverbend (Slurm 25.11.0)",
+    "programs": [
+        {"name": "gaussian", "module": "gaussian/g16.C02", "level": "ran"},
+        {"name": "orca", "module": "orca/6.0.1", "level": "observed"},
+    ],
+}
+
+
+def test_the_cluster_is_read_from_the_hpc_and_shown(workflow):
+    w = workflow
+    w.endpoint["capabilities"].append("cluster")
+    w.endpoint["cluster"] = CLUSTER_REPORT
+    w.controller.cluster_info(SETTINGS)
+    w.controller.cluster_info(SETTINGS, True)
+    assert w.endpoint["cluster_requests"] == [
+        {"action": "cluster"},
+        {"action": "cluster", "probe": True},
+    ]
+    shown = [data for kind, data in w.events if kind == "cluster"]
+    assert len(shown) == 2 and shown[0]["cluster"] == "riverbend"
+
+
+def test_an_older_hpc_copy_is_told_to_update_not_asked_to_probe(workflow):
+    w = workflow
+    w.controller.cluster_info(SETTINGS, True)
+    assert not [e for e in w.events if e[0] == "cluster"]
+    notices = [data for kind, data in w.events if kind == "notice"]
+    assert len(notices) == 1 and "Update Inkly on the HPC" in notices[0]
+    assert "cluster" not in actions(w)
+
+
+def test_the_cluster_text_says_how_far_each_program_is_trusted():
+    from importlib import import_module
+
+    status = import_module("tensor_desktop_status")
+    text = status.cluster_text(CLUSTER_REPORT)
+    assert text.startswith("riverbend, checked 2026-12-18T12:00:00Z")
+    assert "Gaussian gaussian/g16.C02: ran correctly here with Inkly" in text
+    assert "Orca orca/6.0.1: found on the cluster; Inkly has not run it here" in text
+    assert text.endswith("Cluster: riverbend (Slurm 25.11.0)")
+    empty = status.cluster_text(
+        {"found": False, "profile": "Cuttlefish", "summary": "Not checked."}
+    )
+    assert "reviewed profile for Cuttlefish" in empty and "Check again" in empty
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32" and not os.environ.get("DISPLAY"),
+    reason="Native Tk display required",
+)
+def test_native_window_shows_the_cluster_and_asks_before_checking_again(
+    workflow, tmp_path, monkeypatch
+):
+    import tkinter as tk
+    import tensor_desktop as gui
+
+    w = workflow
+    root = tk.Tk()
+    root.withdraw()
+    app = gui.DesktopApp(
+        root,
+        controller_factory=lambda emit, askpass: w.controller,
+        settings_path=tmp_path / "gui-settings.json",
+    )
+    try:
+        assert "Cuttlefish" not in app.subtitle.cget("text")
+        app.events.put(("cluster", dict(CLUSTER_REPORT)))
+        app.drain()
+        assert app.subtitle.cget("text") == "Gaussian calculations on riverbend"
+        windows = [c for c in root.winfo_children() if isinstance(c, tk.Toplevel)]
+        assert len(windows) == 1 and windows[0].title() == "Cluster"
+        scheduled, questions = [], []
+        monkeypatch.setattr(app, "start", lambda *args: scheduled.append(args))
+
+        def ask(title, text, **kwargs):
+            questions.append((title, kwargs.get("default")))
+            return len(questions) == 2
+
+        monkeypatch.setattr(gui.messagebox, "askyesno", ask)
+        app.check_cluster_again(windows[0])
+        assert not scheduled and questions == [("Check the cluster again?", "no")]
+        app.check_cluster_again(windows[0])
+        assert scheduled == [("cluster_info", dict(app.settings), True)]
+        app.busy = True
+        app.buttons()
+        assert str(app.cluster_button["state"]) == "disabled"
+        app.busy = False
+    finally:
+        app.close()
+
+
+def test_the_test_calculation_is_a_tiny_input_the_endpoint_accepts():
+    from importlib import import_module
+
+    from inkly.gaussian import tensor as endpoint_module
+
+    status = import_module("tensor_desktop_status")
+    data = status.TEST_INPUT.encode()
+    assert endpoint_module._validate_input(data) == 1
+    assert len(data) < 400 and "\r" not in status.TEST_INPUT
+    assert "%nprocshared=1" in status.TEST_INPUT and "sto-3g" in status.TEST_INPUT
+    assert status.TEST_INPUT_NAME.endswith(".gjf")
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32" and not os.environ.get("DISPLAY"),
+    reason="Native Tk display required",
+)
+def test_native_window_saves_a_test_calculation_and_adds_it(
+    workflow, tmp_path, monkeypatch
+):
+    import tkinter as tk
+    import tensor_desktop as gui
+
+    w = workflow
+    root = tk.Tk()
+    root.withdraw()
+    app = gui.DesktopApp(
+        root,
+        controller_factory=lambda emit, askpass: w.controller,
+        settings_path=tmp_path / "gui-settings.json",
+    )
+    try:
+        target = tmp_path / "inkly-test-water.gjf"
+        asked = []
+        monkeypatch.setattr(
+            gui.filedialog,
+            "asksaveasfilename",
+            lambda **kwargs: asked.append(kwargs) or str(target),
+        )
+        app.events.put(("cluster", dict(CLUSTER_REPORT)))
+        app.drain()
+        dialog = next(c for c in root.winfo_children() if isinstance(c, tk.Toplevel))
+        app.add_test_input(dialog)
+        assert asked[0]["initialfile"] == "inkly-test-water.gjf"
+        assert target.read_bytes().startswith(b"%nprocshared=1\n")
+        assert str(target) in app.files or target in app.files
+        assert "nothing runs until you confirm" in app.activity.get("1.0", "end")
+        monkeypatch.setattr(gui.filedialog, "asksaveasfilename", lambda **kwargs: "")
+        before = target.read_bytes()
+        app.add_test_input(tk.Toplevel(root))
+        assert target.read_bytes() == before
     finally:
         app.close()

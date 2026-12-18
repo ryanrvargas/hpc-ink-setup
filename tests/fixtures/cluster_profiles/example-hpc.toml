@@ -1,0 +1,22 @@
+# A made-up cluster for tests: no Gaussian license group, a different
+# partition, module and scratch layout from Cuttlefish.
+schema_version = 1
+name = "Example HPC"
+host_patterns = ["login*.example-hpc.test"]
+scheduler = "slurm"
+verified_on = "2026-12-18"
+
+[software.gaussian]
+installed = true
+runtime_verified = true
+runtime_verified_on = "2026-12-18"
+advertised_default_module = "gaussian/16-C.02"
+scratch_template = "/scratch/users/{user}"
+
+[software.gaussian.slurm]
+verified_partition = "compute"
+cpu_hint = "nomultithread"
+cpu_selection = "one logical CPU per unique physical core from the allocated cpuset"
+cpu_launch = "g16 -c=<selected_cpu_ids>"
+auto_memory_fraction = 0.7
+memory_rounding = "down"

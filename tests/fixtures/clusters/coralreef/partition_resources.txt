@@ -1,0 +1,2 @@
+general*|up|50|96|384000|(null)|7-00:00:00|n/a|1-infinite
+short|up|10|96|384000|(null)|4:00:00|n/a|1-infinite

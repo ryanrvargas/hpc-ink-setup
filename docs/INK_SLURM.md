@@ -78,13 +78,16 @@ The list is added by Inkly, not written by the model, so it is exact.
 ## Safety and privacy
 
 - **Read-only allowlist.** Every command is a fixed template in
-  `inkly/slurm_readonly.py`. Only `squeue`, `sinfo` and `sacct` can appear,
-  and tests check that no template names a command that changes anything
-  and that anything outside the list is refused.
+  `inkly/slurm_readonly.py`. `squeue`, `sinfo`, `sacct` and `sshare` only
+  read. `scontrol` and `sacctmgr` can change things, so they may appear only
+  with `show`. Tests check that no template changes anything and that
+  anything outside the list is refused. `ink cluster probe` uses the same
+  list (see [WHAT-INKLY-RUNS.md](WHAT-INKLY-RUNS.md)).
 - **No shell, no text from your question in commands.** Commands run
   without a shell. You are identified by your numeric user ID from the
-  operating system. The only other values are a number of days (1 to 31)
-  and numeric job IDs that `ink` read from your own accounting records.
+  operating system (or your user name, for `sacctmgr` and `sshare`). The
+  only other values are a number of days (1 to 31) and numeric job IDs that
+  `ink` read from your own accounting records.
 - **Limits.** Each command has a 10 second time limit and a 1 MiB output
   cap. Variables that change Slurm's output format (`SQUEUE_FORMAT`,
   `SACCT_FORMAT`, `SLURM_TIME_FORMAT` and similar) are ignored.

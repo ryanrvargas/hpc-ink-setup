@@ -1,0 +1,3 @@
+   /opt/modulefiles/gaussian/avx2/g16_rev_c02.lua:
+setenv("g16root","/opt/apps/gaussian/c02")
+prepend_path("PATH","/opt/apps/gaussian/c02/g16")

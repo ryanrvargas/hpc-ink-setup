@@ -179,8 +179,9 @@ uses it from then on.
 
 - **Other HPCs:** setup works on any Linux HPC whose login nodes have bash 4
   or newer, Git, Python 3.9 or newer with `venv`, and access to GitHub and
-  PyPI. Submitting jobs also needs a supported cluster profile; today that is
-  Cuttlefish. The shared-logging defaults are specific to the Cuttlefish lab
+  PyPI. Submitting jobs also needs a cluster profile: Inkly includes one for
+  Cuttlefish, and you can add one for another cluster (see
+  [CLUSTER_PROFILES.md](CLUSTER_PROFILES.md)). The shared-logging defaults are specific to the Cuttlefish lab
   and report "unavailable" elsewhere.
 - **Running Desktop from source:** setup installs the checkout's committed
   `HEAD`, which must already be on GitHub. A packaged Desktop installs the

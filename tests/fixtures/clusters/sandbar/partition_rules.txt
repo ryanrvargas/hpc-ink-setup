@@ -1,0 +1,3 @@
+PartitionName=main AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL Default=YES DefaultTime=02:00:00 MaxTime=1-00:00:00 RootOnly=NO State=UP TotalNodes=16 DenyQos=low
+PartitionName=old AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL Default=NO DefaultTime=02:00:00 MaxTime=UNLIMITED RootOnly=NO State=DOWN TotalNodes=4
+PartitionName=admin AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL Default=NO MaxTime=UNLIMITED RootOnly=YES State=UP TotalNodes=1

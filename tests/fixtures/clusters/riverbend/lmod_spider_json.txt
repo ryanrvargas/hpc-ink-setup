@@ -1,0 +1,11 @@
+[
+ {"package": "gaussian", "description": "Gaussian 16", "defaultVersionName": "g16.C02",
+  "versions": [{"full": "gaussian/g16.C02", "versionName": "g16.C02", "markedDefault": true,
+                "path": "/apps/modulefiles/Core/gaussian/g16.C02.lua"}]},
+ {"package": "orca", "description": "ORCA",
+  "versions": [{"full": "orca/5.0.4", "versionName": "5.0.4", "markedDefault": false},
+               {"full": "orca/6.0.1", "versionName": "6.0.1", "markedDefault": true}]},
+ {"package": "openmpi", "versions": [{"full": "openmpi/4.1.6", "versionName": "4.1.6"}]},
+ {"package": "xtb", "versions": [{"versionName": "6.7.1"}]},
+ {"package": "python", "versions": [{"full": "python/3.12.4"}]}
+]

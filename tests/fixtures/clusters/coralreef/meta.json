@@ -1,0 +1,7 @@
+{"user": "carol", "home": "/home/carol", "hostname": "login2.coralreef.example.edu",
+ "groups": ["carol", "gaussian"],
+ "environ": {},
+ "dirs": ["/scratch/carol", "/tmp", "/opt/apps/gaussian/c02/g16"],
+ "writable": ["/scratch/carol", "/tmp"],
+ "stat": {"/opt/apps/gaussian/c02/g16": [16872, 600]},
+ "gids": {"600": "gaussian"}}

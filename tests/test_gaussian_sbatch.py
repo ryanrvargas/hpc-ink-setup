@@ -1,4 +1,4 @@
-"""Tests for deterministic, standalone Cuttlefish Gaussian scripts."""
+"""Tests for deterministic, standalone Gaussian scripts on any Slurm cluster."""
 
 import copy
 from pathlib import Path
@@ -8,7 +8,7 @@ import sys
 import pytest
 
 from inkly.gaussian.job_spec import GaussianJobSpec
-from inkly.gaussian.sbatch import generate_sbatch
+from inkly.gaussian.sbatch import gaussian_target, generate_sbatch
 
 try:
     import tomllib
@@ -16,13 +16,22 @@ except ModuleNotFoundError:
     import tomli as tomllib
 
 
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def load_profile(path):
+    with path.open("rb") as handle:
+        return tomllib.load(handle)
+
+
 @pytest.fixture
 def profile():
-    config_file = (
-        Path(__file__).resolve().parents[1] / "inkly/cluster_profiles/cuttlefish.toml"
-    )
-    with config_file.open("rb") as handle:
-        return tomllib.load(handle)
+    return load_profile(ROOT / "inkly/cluster_profiles/cuttlefish.toml")
+
+
+@pytest.fixture
+def other_profile():
+    return load_profile(ROOT / "tests/fixtures/cluster_profiles/example-hpc.toml")
 
 
 def sample_script(profile):
@@ -77,8 +86,10 @@ def test_small_slurm_memory_fails(profile):
 @pytest.mark.parametrize(
     "key,value",
     [
-        ("name", "Other Cluster"),
         ("scheduler", "pbs"),
+        ("schema_version", 2),
+        ("name", ""),
+        ("name", None),
     ],
 )
 def test_untrusted_profile_fails(profile, key, value):
@@ -118,6 +129,93 @@ def test_bad_gaussian_configuration_fails(profile, key, value):
     changed["software"]["gaussian"][key] = value
     with pytest.raises(ValueError):
         sample_script(changed)
+
+
+def test_cuttlefish_target(profile):
+    target = gaussian_target(profile)
+    assert target.cluster == "Cuttlefish"
+    assert target.partition == "general"
+    assert target.module == "gaussian/avx2/g16_rev_c02"
+    assert target.access_group == "gaussian"
+    assert target.scratch_template == "/scratch/gaussian/{user}"
+    assert str(target.memory_fraction) == "0.75"
+
+
+def test_other_cluster_generates_its_own_settings(other_profile, tmp_path):
+    script = sample_script(other_profile)
+    assert "#SBATCH --partition=compute" in script
+    assert "GAUSSIAN_MODULE=gaussian/16-C.02" in script
+    assert 'SCRATCH_ROOT="/scratch/users/${REAL_USER}"' in script
+    # 70% of 8192 MiB, rounded down.
+    assert "GAUSSIAN_MEM_MB=5734" in script
+    assert "Cuttlefish" not in script and "general" not in script
+    path = tmp_path / "job.sbatch"
+    path.write_text(script)
+    result = subprocess.run(["bash", "-n", str(path)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+
+def test_no_license_group_means_no_group_check(other_profile):
+    script = sample_script(other_profile)
+    assert gaussian_target(other_profile).access_group is None
+    assert "GAUSSIAN_GROUP" not in script
+    assert "id -nG" not in script
+    assert 'echo "Gaussian input file not found: $INPUT_FILE" >&2' in script
+    assert 'module load "$GAUSSIAN_MODULE"' in script
+
+
+def test_license_group_check_is_kept_when_configured(profile):
+    script = sample_script(profile)
+    assert "GAUSSIAN_GROUP=gaussian" in script
+    assert script.index("id -nG") < script.index('module load "$GAUSSIAN_MODULE"')
+
+
+def test_empty_license_group_fails(other_profile):
+    other_profile["software"]["gaussian"]["access_group"] = ""
+    with pytest.raises(ValueError, match="access group"):
+        sample_script(other_profile)
+
+
+def test_account_and_qos_follow_the_partition(other_profile):
+    script = generate_sbatch(
+        GaussianJobSpec("job.com", 4, 8192),
+        other_profile,
+        tensor_output=True,
+        input_sha256="0" * 64,
+        hours=12,
+        account="chem-lab",
+        qos="normal_2",
+    )
+    header = [line for line in script.splitlines() if line.startswith("#SBATCH")]
+    assert header[:4] == [
+        "#SBATCH --job-name=gaussian_job",
+        "#SBATCH --partition=compute",
+        "#SBATCH --account=chem-lab",
+        "#SBATCH --qos=normal_2",
+    ]
+    assert header[-1] == "#SBATCH --time=12:00:00"
+
+
+def test_without_account_or_qos_slurm_defaults_apply(profile):
+    script = sample_script(profile)
+    assert "--account" not in script
+    assert "--qos" not in script
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("account", "lab;rm -rf ~"),
+        ("account", "a/b"),
+        ("account", ""),
+        ("qos", " normal"),
+        ("qos", "normal\n#SBATCH --mem=1"),
+        ("qos", 5),
+    ],
+)
+def test_unsafe_account_or_qos_fails(profile, key, value):
+    with pytest.raises(ValueError, match="Unsafe Slurm"):
+        generate_sbatch(GaussianJobSpec("job.com", 4, 8192), profile, **{key: value})
 
 
 def prepare_runtime(script, source, target):

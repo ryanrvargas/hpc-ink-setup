@@ -1,0 +1,2 @@
+PartitionName=general AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL Default=YES QoS=N/A DefaultTime=NONE Hidden=NO MaxNodes=UNLIMITED MaxTime=7-00:00:00 MinNodes=0 RootOnly=NO State=UP TotalCPUs=4800 TotalNodes=50 MaxMemPerNode=UNLIMITED
+PartitionName=short AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL Default=NO QoS=N/A DefaultTime=NONE Hidden=NO MaxNodes=UNLIMITED MaxTime=04:00:00 MinNodes=0 RootOnly=NO State=UP TotalCPUs=960 TotalNodes=10 MaxMemPerNode=UNLIMITED

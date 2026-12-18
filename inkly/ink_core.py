@@ -74,6 +74,11 @@ def main() -> int:
         from inkly.gaussian.tensor import main as tensor_main
 
         return tensor_main(session=True)
+    if sys.argv[1:2] == ["cluster"]:
+        # Read-only cluster discovery; never loads the language model.
+        from inkly.discovery.cli import main as cluster_main
+
+        return cluster_main(sys.argv[2:])
 
     # Build query from command-line arguments.
     query = _build_query(sys.argv[1:])

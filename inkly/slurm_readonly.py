@@ -7,12 +7,16 @@ never by text from a question. Commands run without a shell, with a time
 limit and a cap on output size, and without the environment variables that
 change Slurm's output format, so the parsers always see the requested layout.
 
-Nothing in this module can submit, cancel, hold or change a job.
+Nothing in this module can submit, cancel, hold or change a job. ``scontrol``
+and ``sacctmgr`` can change things, so they appear here only with their
+read-only ``show`` subcommand, and per-person queries name only the user
+running Inkly (from the operating system).
 """
 
 from __future__ import annotations
 
 import os
+import pwd
 import re
 import shlex
 import shutil
@@ -23,8 +27,15 @@ from datetime import date, timedelta
 from types import MappingProxyType
 
 
-# Programs that are allowed to appear in a template. All of them only read.
-READ_ONLY_PROGRAMS = frozenset({"squeue", "sinfo", "sacct"})
+# Programs that are allowed to appear in a template. All of them only read,
+# or are used here only through the subcommand in READ_ONLY_SUBCOMMANDS.
+READ_ONLY_PROGRAMS = frozenset(
+    {"squeue", "sinfo", "sacct", "sshare", "scontrol", "sacctmgr"}
+)
+
+# Programs that can also change things: each template must use this
+# subcommand as its first argument that is not an option.
+READ_ONLY_SUBCOMMANDS = MappingProxyType({"scontrol": "show", "sacctmgr": "show"})
 
 COMMAND_TIMEOUT_SECONDS = 10
 MAX_OUTPUT_BYTES = 1024 * 1024
@@ -49,6 +60,10 @@ FORMAT_VARIABLES = frozenset({"SLURM_TIME_FORMAT", "SLURM_BITSTR_LEN"})
 USER_PLACEHOLDER = "{uid}"
 START_PLACEHOLDER = "{start}"
 JOB_IDS_PLACEHOLDER = "{job_ids}"
+# The user name, from the operating system, for commands that need a name
+# rather than a numeric ID. It may sit inside an argument ("user={user_name}").
+USER_NAME_PLACEHOLDER = "{user_name}"
+USER_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}")
 
 # Flags left out of the command shown to people, so a pasted copy prints
 # column headers. The data is otherwise identical.
@@ -101,6 +116,64 @@ QUERIES = MappingProxyType(
                 "AllocCPUS,ReqCPUS,NNodes,TotalCPU,AllocTRES",
             ),
         ),
+        # Cluster discovery (``ink cluster probe``). None of these name other
+        # users or their jobs.
+        # The Slurm version, for example "slurm 23.02.7".
+        "slurm_version": ("sinfo", ("--version",)),
+        # Cluster-wide settings: cluster name, default memory per CPU, how
+        # CPUs and memory are allocated, which data is private.
+        "cluster_config": ("scontrol", ("show", "config")),
+        # Every partition's rules on one line each: who may use it (accounts,
+        # groups, QOS), time and memory limits, default partition.
+        "partition_rules": ("scontrol", ("--oneliner", "show", "partition")),
+        # Node types per partition: node count, CPUs, memory, GRES (GPUs),
+        # features, sockets, cores per socket, threads per core, local disk.
+        "node_types": (
+            "sinfo",
+            ("--noheader", "--exact", "--format", "%P|%D|%c|%m|%G|%f|%X|%Y|%Z|%d"),
+        ),
+        # The user's own associations: accounts, partitions, QOS and limits.
+        "my_associations": (
+            "sacctmgr",
+            (
+                "--noheader",
+                "--parsable2",
+                "show",
+                "associations",
+                "where",
+                "user={user_name}",
+                "format=Cluster,Account,User,Partition,QOS,DefaultQOS,"
+                "MaxWall,MaxJobs,MaxSubmit,MaxTRES",
+            ),
+        ),
+        # The user's default account.
+        "my_default_account": (
+            "sacctmgr",
+            (
+                "--noheader",
+                "--parsable2",
+                "show",
+                "user",
+                "{user_name}",
+                "format=User,DefaultAccount",
+            ),
+        ),
+        # Limits of every QOS (cluster settings, not people).
+        "qos_limits": (
+            "sacctmgr",
+            (
+                "--noheader",
+                "--parsable2",
+                "show",
+                "qos",
+                "format=Name,MaxWall,MaxTRESPU,MaxJobsPU,MaxSubmitPU",
+            ),
+        ),
+        # The user's own accounts, where sacctmgr's view is restricted.
+        "my_shares": (
+            "sshare",
+            ("--noheader", "--parsable2", "--Users", "--format=Account,User"),
+        ),
         # CPU time and peak memory of the steps of some of the user's jobs.
         "my_job_steps": (
             "sacct",
@@ -149,6 +222,24 @@ def _uid() -> str:
     return str(getuid())
 
 
+def _user_name() -> str:
+    try:
+        name = pwd.getpwuid(int(_uid())).pw_name
+    except (KeyError, ValueError):
+        raise SlurmQueryRefused("The user name could not be found") from None
+    if not USER_NAME.fullmatch(name):
+        raise SlurmQueryRefused("The user name has unexpected characters")
+    return name
+
+
+def _read_only_subcommand(program: str, template) -> bool:
+    required = READ_ONLY_SUBCOMMANDS.get(program)
+    if required is None:
+        return True
+    words = [arg for arg in template if not arg.startswith("-")]
+    return bool(words) and words[0] == required
+
+
 def _today() -> date:
     return date.today()
 
@@ -185,6 +276,8 @@ def build_command(name: str, *, days=None, job_ids=None) -> tuple[list[str], str
     program, template = QUERIES[name]
     if program not in READ_ONLY_PROGRAMS:
         raise SlurmQueryRefused(f"{program!r} is not a read-only Slurm program")
+    if not _read_only_subcommand(program, template):
+        raise SlurmQueryRefused(f"{program!r} may only be used to show settings")
 
     if days is not None and START_PLACEHOLDER not in template:
         raise SlurmQueryRefused(f"{name} does not take a number of days")
@@ -198,8 +291,14 @@ def build_command(name: str, *, days=None, job_ids=None) -> tuple[list[str], str
         values[START_PLACEHOLDER] = _start_date(days)
     if JOB_IDS_PLACEHOLDER in template:
         values[JOB_IDS_PLACEHOLDER] = _job_id_list(job_ids)
+    user_name = (
+        _user_name() if any(USER_NAME_PLACEHOLDER in arg for arg in template) else ""
+    )
 
-    argv = [program, *(values.get(arg, arg) for arg in template)]
+    def fill(arg):
+        return values.get(arg, arg).replace(USER_NAME_PLACEHOLDER, user_name)
+
+    argv = [program, *(fill(arg) for arg in template)]
 
     shown = [program]
     for arg in template:
@@ -207,6 +306,9 @@ def build_command(name: str, *, days=None, job_ids=None) -> tuple[list[str], str
             continue
         if arg == USER_PLACEHOLDER:
             shown.append("$USER")
+        elif USER_NAME_PLACEHOLDER in arg:
+            # Double quotes keep $USER expandable when the line is pasted.
+            shown.append('"' + arg.replace(USER_NAME_PLACEHOLDER, "$USER") + '"')
         else:
             shown.append(shlex.quote(values.get(arg, arg)))
     return argv, " ".join(shown)

@@ -1,0 +1,7 @@
+{"user": "alice", "home": "/home/alice", "hostname": "login1.riverbend.example.edu",
+ "groups": ["alice", "chem", "g16users"],
+ "environ": {"SCRATCH": "/scratch/alice"},
+ "dirs": ["/scratch/alice", "/tmp", "/apps/gaussian/C02/g16"],
+ "writable": ["/scratch/alice", "/tmp"],
+ "stat": {"/apps/gaussian/C02/g16": [16872, 5001]},
+ "gids": {"5001": "g16users"}}

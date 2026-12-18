@@ -1,0 +1,9 @@
+Configuration data as of 2026-12-18T12:00:00
+AccountingStorageEnforce = associations,limits
+ClusterName             = coralreef
+DefMemPerNode           = UNLIMITED
+MaxMemPerNode           = UNLIMITED
+PrivateData             = jobs
+SelectType              = select/cons_tres
+SelectTypeParameters    = CR_Core_Memory
+TaskPlugin              = task/cgroup,task/affinity

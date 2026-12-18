@@ -1,0 +1,7 @@
+{"user": "bob", "home": "/u/bob", "hostname": "head.oldiron.example.org",
+ "groups": ["bob", "users"],
+ "environ": {"SCRATCH": "/scratch/bob", "TMPDIR": "/tmp"},
+ "dirs": ["/scratch/bob", "/tmp", "/opt/g09-D01/g09"],
+ "writable": ["/scratch/bob", "/tmp"],
+ "stat": {"/opt/g09-D01/g09": [16877, 100]},
+ "gids": {"100": "users"}}

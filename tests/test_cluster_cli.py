@@ -1,0 +1,116 @@
+"""ink cluster probe and ink cluster show: the command line and saved results."""
+
+from __future__ import annotations
+
+import json
+import os
+
+import pytest
+
+from inkly import slurm_readonly
+from inkly.discovery import cli, store
+from inkly.discovery import probe as probe_module
+from tests.test_cluster_probe import load_cluster
+
+
+pytestmark = pytest.mark.skipif(os.name != "posix", reason="HPC side is Linux-only")
+
+
+@pytest.mark.parametrize("program,label", [("qstat", "PBS or Torque"), ("bsub", "LSF")])
+def test_other_schedulers_are_named_and_nothing_else_runs(monkeypatch, program, label):
+    calls = []
+
+    def run_query(query):
+        calls.append(query)
+        return slurm_readonly.SlurmResult(query, "missing", shown_command=query)
+
+    def run_shell(*args):
+        raise AssertionError("no module checks without Slurm")
+
+    facts, access = probe_module.probe(
+        run_query,
+        run_shell,
+        identity=("eve", "/home/eve"),
+        hostname="login.other.example",
+        which=lambda name: f"/usr/bin/{name}" if name == program else None,
+        now=lambda: "2026-12-18T18:00:00Z",
+    )
+    assert calls == ["slurm_version"]
+    assert facts["scheduler"] == {
+        "type": "unsupported",
+        "detected": [label],
+        "supported": False,
+    }
+    assert "partitions" not in facts and "accounts" not in access
+    assert "not support" in cli.summary(facts, access)
+
+
+def test_dry_run_lists_every_command_without_running_anything(monkeypatch, capsys):
+    monkeypatch.setattr(slurm_readonly, "_user_name", lambda: "alice")
+    monkeypatch.setattr(
+        probe_module, "probe", lambda *a, **k: pytest.fail("probe must not run")
+    )
+    assert cli.main(["probe", "--dry-run"]) == 0
+    output = capsys.readouterr().out
+    assert "scontrol show config" in output
+    assert 'sacctmgr --parsable2 show associations where "user=$USER"' in output
+    assert "module -t avail" in output
+    assert "alice" not in output
+
+
+def test_save_and_show(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    facts, access, _ = load_cluster("riverbend", monkeypatch)
+    facts_path, access_path = store.save(facts, access, "login1.riverbend.example.edu")
+    assert facts_path == tmp_path / ".inkly/cluster/riverbend.json"
+    for path in (facts_path, access_path, facts_path.parent / "hosts.json"):
+        assert path.stat().st_mode & 0o777 == 0o600
+    assert facts_path.parent.stat().st_mode & 0o777 == 0o700
+    loaded = store.load(hostname="LOGIN1.riverbend.example.edu")
+    assert loaded == (facts, access)
+
+    monkeypatch.setattr(store.socket, "getfqdn", lambda: "login1.riverbend.example.edu")
+    assert cli.main(["show"]) == 0
+    output = capsys.readouterr().out
+    assert "Cluster: riverbend (Slurm 24.11.1)" in output
+    assert "gpu  max 2-00:00:00  8 x 48 CPUs, 500 GiB, 4 a100  -> yes" in output
+    assert "bigmem" in output and "none of your groups is allowed" in output
+    assert "license group g16users (you are a member)" in output
+    assert "orca: orca/6.0.1 (2 versions), needs openmpi/4.1.6" in output
+
+
+def test_show_without_a_saved_check(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert cli.main(["show"]) == 1
+    assert "ink cluster probe" in capsys.readouterr().err
+
+
+def test_a_symlinked_result_is_not_read(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    facts, access, _ = load_cluster("sandbar", monkeypatch)
+    facts_path, _ = store.save(facts, access, "sandbar.example.net")
+    elsewhere = tmp_path / "elsewhere.json"
+    elsewhere.write_text(json.dumps({"cluster": "fake"}))
+    facts_path.unlink()
+    facts_path.symlink_to(elsewhere)
+    assert store.load("sandbar")[0] is None
+
+
+def test_restricted_account_commands_are_explained(monkeypatch):
+    facts, access, _ = load_cluster("oldiron", monkeypatch)
+    reasons = {gap["check"]: gap["reason"] for gap in access["unavailable"]}
+    assert "may not let users see this" in reasons["my_associations"]
+    text = cli.summary(facts, access)
+    assert "your accounts and QOS: `sacctmgr` failed" in text
+    assert "partition rules (who may use each partition)" in text
+
+
+def test_ink_routes_cluster_without_loading_the_model(monkeypatch, capsys):
+    from inkly import ink_core
+
+    monkeypatch.setattr(ink_core, "InklyRuntime", None)
+    monkeypatch.setattr(ink_core, "_load_config", lambda: pytest.fail("no config"))
+    monkeypatch.setattr(slurm_readonly, "_user_name", lambda: "alice")
+    monkeypatch.setattr(ink_core.sys, "argv", ["ink", "cluster", "probe", "--dry-run"])
+    assert ink_core.main() == 0
+    assert "sinfo --version" in capsys.readouterr().out

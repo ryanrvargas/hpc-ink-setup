@@ -1,0 +1,7 @@
+----------------------------------------------------------------------------
+   /apps/modulefiles/Core/gaussian/g16.C02.lua:
+----------------------------------------------------------------------------
+whatis("Gaussian 16 C.02")
+setenv("g16root","/apps/gaussian/C02")
+prepend_path("PATH","/apps/gaussian/C02/g16")
+setenv("GAUSS_SCRDIR","/tmp")

@@ -1,0 +1,3 @@
+{"user": "dan", "home": "/home/dan", "hostname": "sandbar.example.net",
+ "groups": ["dan"], "environ": {}, "dirs": ["/tmp"], "writable": ["/tmp"],
+ "stat": {}, "gids": {}}

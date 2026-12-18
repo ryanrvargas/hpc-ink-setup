@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import subprocess
 from datetime import date
+from types import MappingProxyType
 
 import pytest
 
@@ -21,6 +22,38 @@ CHANGING_PROGRAMS = {
     "sbcast",
     "sattach",
     "scrontab",
+}
+# These can change things, but the allowlist may use them to show settings.
+SHOW_ONLY_PROGRAMS = {"scontrol", "sacctmgr"}
+# Subcommands and words of scontrol and sacctmgr that change something.
+CHANGING_WORDS = {
+    "update",
+    "create",
+    "add",
+    "modify",
+    "delete",
+    "remove",
+    "hold",
+    "uhold",
+    "release",
+    "requeue",
+    "requeuehold",
+    "suspend",
+    "resume",
+    "cancel",
+    "reconfigure",
+    "shutdown",
+    "takeover",
+    "reboot",
+    "power",
+    "notify",
+    "top",
+    "archive",
+    "load",
+    "dump",
+    "clear",
+    "reset",
+    "set",
 }
 
 
@@ -46,12 +79,72 @@ def fake_slurm(monkeypatch):
 
 def test_allowlist_contains_only_read_only_programs():
     programs = {program for program, _ in slurm_readonly.QUERIES.values()}
+    never = CHANGING_PROGRAMS - SHOW_ONLY_PROGRAMS
 
     assert programs <= slurm_readonly.READ_ONLY_PROGRAMS
-    assert not slurm_readonly.READ_ONLY_PROGRAMS & CHANGING_PROGRAMS
+    assert not slurm_readonly.READ_ONLY_PROGRAMS & never
+    assert dict(slurm_readonly.READ_ONLY_SUBCOMMANDS) == {
+        "scontrol": "show",
+        "sacctmgr": "show",
+    }
     for _, template in slurm_readonly.QUERIES.values():
         for arg in template:
-            assert not any(word in arg for word in CHANGING_PROGRAMS)
+            assert not any(word in arg for word in never)
+
+
+def test_scontrol_and_sacctmgr_only_show_settings():
+    for name, (program, template) in slurm_readonly.QUERIES.items():
+        if program not in SHOW_ONLY_PROGRAMS:
+            continue
+        words = [arg for arg in template if not arg.startswith("-")]
+        assert words[0] == "show", name
+        assert not {word.lower() for word in words} & CHANGING_WORDS, name
+
+
+def test_a_changing_subcommand_is_refused_even_if_listed(fake_slurm, monkeypatch):
+    calls, _ = fake_slurm
+    monkeypatch.setattr(
+        slurm_readonly,
+        "QUERIES",
+        MappingProxyType({"bad": ("scontrol", ("--oneliner", "update", "x=1"))}),
+    )
+    with pytest.raises(SlurmQueryRefused, match="only be used to show"):
+        slurm_readonly.run("bad")
+    assert calls == []
+
+
+def test_user_name_comes_from_the_os_and_is_hidden_in_the_shown_command(
+    fake_slurm, monkeypatch
+):
+    calls, state = fake_slurm
+    monkeypatch.setattr(slurm_readonly, "_user_name", lambda: "alice")
+    state["stdout"] = b"cuttle|chem|alice|||normal|||\n"
+    result = slurm_readonly.run("my_associations")
+    argv = calls[0][0]
+    assert "user=alice" in argv
+    assert '"user=$USER"' in result.shown_command
+    assert "alice" not in result.shown_command
+
+
+@pytest.mark.parametrize("name", ["bob;rm -rf ~", "", "a b", "-x"])
+def test_unexpected_user_names_are_refused(fake_slurm, monkeypatch, name):
+    calls, _ = fake_slurm
+    monkeypatch.setattr(
+        slurm_readonly.pwd,
+        "getpwuid",
+        lambda uid: type("Entry", (), {"pw_name": name})(),
+    )
+    with pytest.raises(SlurmQueryRefused, match="user name"):
+        slurm_readonly.run("my_default_account")
+    assert calls == []
+
+
+def test_per_person_account_queries_name_only_the_os_user():
+    for name, (program, template) in slurm_readonly.QUERIES.items():
+        if program == "sacctmgr" and ("associations" in template or "user" in template):
+            assert any("{user_name}" in arg for arg in template), name
+        if program == "sshare":
+            assert "--Users" in template and "--all" not in template, name
 
 
 def test_allowlist_cannot_be_extended_at_run_time():
@@ -225,6 +318,8 @@ PRIVATE_SACCT_FIELDS = ("jobname", "workdir", "submitline", "comment", "user", "
 
 def test_no_query_asks_for_job_names_commands_folders_or_users():
     for name, (program, template) in slurm_readonly.QUERIES.items():
+        if "--format" not in template:
+            continue
         fields = template[template.index("--format") + 1]
         if program == "squeue":
             assert not any(code in fields for code in PRIVATE_SQUEUE_CODES), name

@@ -75,6 +75,17 @@ have the correct group, mode and supported ACLs; the installer does not widen
 permissions, create missing parent directories or require sudo. Administrators
 must arrange group membership and any required storage provisioning.
 
+## Outside the lab
+
+The `config.toml` that ships with Inkly turns shared collection on for the lab
+that owns it. When the installer creates `~/.inkly/config.toml` for an account
+that is not in that lab group, it writes `enabled = false` and
+`share_conversations = false` in `[logging.shared]`, with a comment saying why,
+so nothing is described as shared that never could be. Everything else is the
+same, and private history is unaffected. An existing `config.toml` is never
+rewritten. To collect on another cluster, configure a directory and a group you
+belong to and set `enabled` back to `true`.
+
 ## Opt-outs and owner-only scratch
 
 Restart running Inkly processes after editing configuration.

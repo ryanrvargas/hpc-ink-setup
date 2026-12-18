@@ -160,6 +160,32 @@ def overview_text(review, rows, unconfirmed=(), submitting=False):
     return summary + ("\n" + " ".join(notes) if notes else "")
 
 
+PROGRAM_LEVELS = {
+    "observed": "found on the cluster; Inkly has not run it here",
+    "ran": "ran correctly here with Inkly",
+    "reviewed": "covered by a reviewed profile",
+}
+
+
+def cluster_text(report):
+    """The Cluster window's text; the person's own accounts stay in the window."""
+    if not report.get("found"):
+        lines = [report.get("summary") or "Inkly has not checked this cluster yet."]
+        if report.get("profile"):
+            lines.append(f"Inkly has a reviewed profile for {report['profile']}.")
+        lines.append("Choose Check again to look.")
+        return "\n".join(lines)
+    lines = [f"{report['cluster']}, checked {report.get('checked') or 'earlier'}"]
+    if report.get("profile"):
+        lines.append(f"Reviewed profile: {report['profile']}")
+    for program in report.get("programs") or []:
+        lines.append(
+            f"{program['name'].capitalize()} {program.get('module') or ''}".rstrip()
+            + f": {PROGRAM_LEVELS.get(program.get('level'), program.get('level'))}"
+        )
+    return "\n".join(lines) + "\n\n" + report["summary"]
+
+
 def job_details_text(details):
     """User-requested output; never pass this text to the diagnostic journal."""
     state = state_name(details.get("state", details.get("submission")))

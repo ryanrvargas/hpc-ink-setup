@@ -902,6 +902,25 @@ class DesktopController:
             return None
         return self.session.exchange({"action": "jobs"}, receipt=receipt)
 
+    def cluster_info(self, settings, fresh=False):
+        """What Inkly knows about the cluster; ``fresh`` checks it again first.
+
+        Read-only on the HPC. The text goes to the window and is not audited,
+        because it names the person's own accounts and folders.
+        """
+        settings = picker.validate_settings(dict(settings))
+        self.connect(settings)
+        receipt = {**settings, "bundle": uuid.uuid4().hex}
+        if not self.endpoint_supports("cluster", receipt):
+            self.emit(
+                "notice",
+                "This HPC copy of Inkly cannot describe the cluster yet. Update "
+                "Inkly on the HPC from Connection settings.",
+            )
+            return
+        request = {"action": "cluster", **({"probe": True} if fresh else {})}
+        self.emit("cluster", self.session.exchange(request, receipt=receipt))
+
     def load_jobs(self, settings, bundles=None):
         """Resolve default recent work, or explicit History selections."""
         settings = picker.validate_settings(dict(settings))
@@ -1519,6 +1538,8 @@ class DesktopController:
                 self.cancel_jobs(*args)
             elif action == "job_details":
                 self.job_details(*args)
+            elif action == "cluster_info":
+                self.cluster_info(*args)
             elif action == "rerun":
                 self.rerun(*args)
             elif action == "change_resources":

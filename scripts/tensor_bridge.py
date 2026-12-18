@@ -579,7 +579,7 @@ def main(argv=None):
             "--auth",
             choices=("keyboard-interactive", "configured"),
             default="keyboard-interactive",
-            help="Cuttlefish MFA by default; configured uses existing OpenSSH authentication settings",
+            help="Keyboard-interactive (multi-factor) sign-in by default; configured uses existing OpenSSH authentication settings",
         )
         prepare.add_argument("--receipt", type=Path)
         prepare.add_argument("--cpus", type=int, help="Override exported CPU settings")

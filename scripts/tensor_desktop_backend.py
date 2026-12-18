@@ -561,6 +561,11 @@ class DesktopController:
         ]
         return {
             "id": self.review_id,
+            "first_runs": [
+                {"name": item["path"].name, "text": text}
+                for item in ready
+                if (text := bridge.first_run_text(item["response"]))
+            ],
             "count": len(ready),
             "cpus": sum(job["cpus"] for job in jobs),
             "memory_mib": sum(job["slurm_memory_mib"] or 0 for job in jobs),
@@ -613,9 +618,18 @@ class DesktopController:
     # result. A row in one of these never blocks submitting other files.
     ENDED = (picker.RERUNNABLE - {"PREPARED"}) | {"COMPLETED", "RETURNED"}
 
-    def submit(self, review_id, confirmed=False, watch=True):
+    def submit(self, review_id, confirmed=False, first_run_confirmed=False, watch=True):
         if not confirmed or not self.review_id or review_id != self.review_id:
             raise ValueError("Submission needs confirmation of the current preview.")
+        if not first_run_confirmed and any(
+            self.ready(item) and item["response"].get("first_run") is True
+            for item in self.items
+        ):
+            # Checked before the approval is used, so the person can confirm again.
+            raise ValueError(
+                "The first Gaussian job on a probed cluster needs its own "
+                "confirmation. Choose Submit prepared jobs again and confirm it."
+            )
         self.review_id = None  # Approval is consumed even if an SSH response is lost.
         self.audit(
             "desktop_approval",
@@ -630,7 +644,8 @@ class DesktopController:
                 self.audit("desktop_submission", {"status": "attempt"})
                 try:
                     response = self.session.exchange(
-                        {"action": "submit", "confirm": True}, receipt=item["receipt"]
+                        bridge.submit_request(item["response"], first_run_confirmed),
+                        receipt=item["receipt"],
                     )
                 except ValueError as error:
                     if not str(error).startswith(SLURM_REFUSED):

@@ -46,11 +46,19 @@ cluster's default partition, then the one allowing the longest jobs. It names
 an account or QOS only when your defaults can't be used on that partition. If
 no partition fits, the message lists the reason for each.
 
+Every job prepared this way is also checked with `sbatch --test-only`, which
+asks Slurm whether it would accept the script and submits nothing. If Slurm
+refuses it, preparing the job stops with Slurm's reason and nothing is kept. If
+Slurm can't be reached, the receipt records the check as unavailable and the
+job can still be reviewed and confirmed.
+
 Nobody has checked these settings, so the first Gaussian job on such a cluster
 is marked as a first run. Review its script, then confirm the first run
 explicitly (`confirm_first_run`, in addition to the usual `confirm`) to submit
-it. Once a Gaussian job has run correctly with that module, later jobs need
-only the usual confirmation.
+it. Once a Gaussian job has run correctly with that module (its result was
+returned after Slurm reported COMPLETED and every Gaussian stage ended
+normally), Inkly records that in the cluster's private recipes file, and later
+jobs need only the usual confirmation.
 
 ## Writing a profile
 

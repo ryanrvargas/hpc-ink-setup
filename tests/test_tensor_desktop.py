@@ -4785,3 +4785,58 @@ def test_native_window_shows_the_cluster_and_asks_before_checking_again(
         app.busy = False
     finally:
         app.close()
+
+
+def test_the_test_calculation_is_a_tiny_input_the_endpoint_accepts():
+    from importlib import import_module
+
+    from inkly.gaussian import tensor as endpoint_module
+
+    status = import_module("tensor_desktop_status")
+    data = status.TEST_INPUT.encode()
+    assert endpoint_module._validate_input(data) == 1
+    assert len(data) < 400 and "\r" not in status.TEST_INPUT
+    assert "%nprocshared=1" in status.TEST_INPUT and "sto-3g" in status.TEST_INPUT
+    assert status.TEST_INPUT_NAME.endswith(".gjf")
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32" and not os.environ.get("DISPLAY"),
+    reason="Native Tk display required",
+)
+def test_native_window_saves_a_test_calculation_and_adds_it(
+    workflow, tmp_path, monkeypatch
+):
+    import tkinter as tk
+    import tensor_desktop as gui
+
+    w = workflow
+    root = tk.Tk()
+    root.withdraw()
+    app = gui.DesktopApp(
+        root,
+        controller_factory=lambda emit, askpass: w.controller,
+        settings_path=tmp_path / "gui-settings.json",
+    )
+    try:
+        target = tmp_path / "inkly-test-water.gjf"
+        asked = []
+        monkeypatch.setattr(
+            gui.filedialog,
+            "asksaveasfilename",
+            lambda **kwargs: asked.append(kwargs) or str(target),
+        )
+        app.events.put(("cluster", dict(CLUSTER_REPORT)))
+        app.drain()
+        dialog = next(c for c in root.winfo_children() if isinstance(c, tk.Toplevel))
+        app.add_test_input(dialog)
+        assert asked[0]["initialfile"] == "inkly-test-water.gjf"
+        assert target.read_bytes().startswith(b"%nprocshared=1\n")
+        assert str(target) in app.files or target in app.files
+        assert "nothing runs until you confirm" in app.activity.get("1.0", "end")
+        monkeypatch.setattr(gui.filedialog, "asksaveasfilename", lambda **kwargs: "")
+        before = target.read_bytes()
+        app.add_test_input(tk.Toplevel(root))
+        assert target.read_bytes() == before
+    finally:
+        app.close()

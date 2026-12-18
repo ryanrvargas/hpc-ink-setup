@@ -160,6 +160,23 @@ def overview_text(review, rows, unconfirmed=(), submitting=False):
     return summary + ("\n" + " ".join(notes) if notes else "")
 
 
+TEST_INPUT_NAME = "inkly-test-water.gjf"
+# Seconds of work: one CPU, a few hundred MB, the smallest basis set. It runs
+# through exactly the same preview, confirmation and return as any input.
+TEST_INPUT = (
+    "%nprocshared=1\n"
+    "%mem=512MB\n"
+    "# hf/sto-3g\n"
+    "\n"
+    "Inkly test calculation: water, Hartree-Fock STO-3G\n"
+    "\n"
+    "0 1\n"
+    "O  0.000000  0.000000  0.117790\n"
+    "H  0.000000  0.755453 -0.471161\n"
+    "H  0.000000 -0.755453 -0.471161\n"
+    "\n"
+)
+
 PROGRAM_LEVELS = {
     "observed": "found on the cluster; Inkly has not run it here",
     "ran": "ran correctly here with Inkly",

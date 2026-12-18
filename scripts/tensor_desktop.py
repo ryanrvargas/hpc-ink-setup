@@ -2322,6 +2322,34 @@ class DesktopApp:
         dialog.destroy()
         self.start("cluster_info", dict(self.settings), True)
 
+    def add_test_input(self, dialog):
+        """Save a tiny Gaussian input and add it like any other file.
+
+        Nothing is submitted: it is previewed and confirmed (the first job on a
+        new cluster separately) exactly as a researcher's own input would be.
+        """
+        chosen = filedialog.asksaveasfilename(
+            parent=dialog,
+            title="Save the test calculation",
+            defaultextension=".gjf",
+            initialfile=status.TEST_INPUT_NAME,
+            filetypes=[("Gaussian input", "*.gjf")],
+        )
+        if not chosen:
+            return
+        path = Path(chosen)
+        try:
+            path.write_text(status.TEST_INPUT, encoding="utf-8", newline="\n")
+        except OSError as error:
+            messagebox.showerror("Cannot save", str(error), parent=dialog)
+            return
+        dialog.destroy()
+        self.add_paths([path])
+        self.log(
+            f"Added {path.name}, a water calculation that takes seconds. Choose "
+            "Preview, review it, then submit it; nothing runs until you confirm."
+        )
+
     def show_cluster(self, report):
         if report.get("cluster"):
             self.subtitle.configure(
@@ -2343,6 +2371,11 @@ class DesktopApp:
         bar.grid(row=1, column=0, columnspan=2, sticky="e")
         ttk.Button(
             bar, text="Check again", command=lambda: self.check_cluster_again(dialog)
+        ).pack(side="left", padx=(0, 8))
+        ttk.Button(
+            bar,
+            text="Add a test calculation…",
+            command=lambda: self.add_test_input(dialog),
         ).pack(side="left", padx=(0, 8))
         ttk.Button(bar, text="Close", command=dialog.destroy).pack(side="left")
 

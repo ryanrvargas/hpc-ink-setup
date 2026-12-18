@@ -55,7 +55,10 @@ job can still be reviewed and confirmed.
 Nobody has checked these settings, so the first Gaussian job on such a cluster
 is marked as a first run. Review its script, then confirm the first run
 explicitly (`confirm_first_run`, in addition to the usual `confirm`) to submit
-it. Once a Gaussian job has run correctly with that module (its result was
+it. Inkly Desktop asks for this in a second window that lists the partition,
+account, QOS and module it chose and whether Slurm accepted the script in a
+test. The command line asks you to type `first run`, or takes
+`--confirm-first-run` with `submit`. Once a Gaussian job has run correctly with that module (its result was
 returned after Slurm reported COMPLETED and every Gaussian stage ended
 normally), Inkly records that in the cluster's private recipes file, and later
 jobs need only the usual confirmation.

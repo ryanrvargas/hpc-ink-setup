@@ -27,8 +27,30 @@ chmod 700 ~/.inkly/cluster_profiles
 chmod 600 ~/.inkly/cluster_profiles/*.toml
 ```
 
-If no profile applies, preparing a job stops with "No cluster profile matches
+5. What `ink cluster probe` learned about this cluster, if you have run it
+   (see [CLUSTER_DISCOVERY.md](CLUSTER_DISCOVERY.md)). This is used only when
+   no profile applies and neither environment variable above is set. It needs
+   a Gaussian 16 module, scratch folder and, if the site has one, membership
+   of the Gaussian group; otherwise preparing a job says what is missing.
+
+If nothing applies, preparing a job stops with "No cluster profile matches
 this HPC".
+
+### Clusters Inkly has only probed
+
+With a probe result instead of a profile, Inkly chooses the partition for
+each job from what the probe found: it skips partitions you may not use,
+partitions for GPUs, ones that are down, and ones whose time limit, per-node
+limit or nodes are too small for the job. Among those left it prefers the
+cluster's default partition, then the one allowing the longest jobs. It names
+an account or QOS only when your defaults can't be used on that partition. If
+no partition fits, the message lists the reason for each.
+
+Nobody has checked these settings, so the first Gaussian job on such a cluster
+is marked as a first run. Review its script, then confirm the first run
+explicitly (`confirm_first_run`, in addition to the usual `confirm`) to submit
+it. Once a Gaussian job has run correctly with that module, later jobs need
+only the usual confirmation.
 
 ## Writing a profile
 

@@ -200,6 +200,14 @@ confirm, and saves the result. It needs an HPC copy of Inkly that offers the
 `cluster` operation; otherwise Desktop says to update it. The window is shown
 on your computer only and is not written to the diagnostic log.
 
+**Add a test calculation…**, in the same window, saves a tiny Gaussian input
+(water, Hartree-Fock with STO-3G, one CPU) and adds it to your list. It is an
+ordinary input: you preview it, review the script and confirm it, and on a
+cluster Inkly has only probed, the first job is confirmed separately. When it
+returns correctly, Inkly records that Gaussian works with that module there, so
+later jobs no longer need the extra confirmation. Nothing is submitted until
+you confirm.
+
 Use **Test connection** beside Connection settings before adding inputs. It
 signs in through the configured SSH connection and asks the Inkly endpoint for
 its version and supported handoff operations. A successful check keeps the

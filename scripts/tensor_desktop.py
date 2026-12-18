@@ -274,13 +274,14 @@ class DesktopApp:
             foreground="white",
             font=("Segoe UI", 24, "bold"),
         ).pack(anchor="w")
-        tk.Label(
+        self.subtitle = tk.Label(
             banner,
-            text="Gaussian calculations on Cuttlefish",
+            text="Gaussian calculations on your HPC cluster",
             background="#142b45",
             foreground="#bed6e8",
             font=("Segoe UI", 11),
-        ).pack(anchor="w", pady=(4, 0))
+        )
+        self.subtitle.pack(anchor="w", pady=(4, 0))
         # The full address stays readable even when no email app is configured.
         self.contact = tk.Label(
             banner,
@@ -487,6 +488,10 @@ class DesktopApp:
             activity_bar, text="Job details", command=self.job_details
         )
         self.details_button.pack(side="right", padx=8)
+        self.cluster_button = ttk.Button(
+            activity_bar, text="Cluster", command=self.cluster
+        )
+        self.cluster_button.pack(side="right")
         self.activity = tk.Text(
             content,
             height=6,
@@ -539,6 +544,7 @@ class DesktopApp:
                 "submit": "Submitting approved jobs and watching results…",
                 "monitor": "Checking recorded jobs…",
                 "job_details": "Reading job details…",
+                "cluster_info": "Reading what Inkly knows about the cluster…",
                 "cancel_jobs": "Cancelling the selected pending jobs…",
                 "rerun": "Preparing the selected files again (nothing is submitted)…",
                 "change_resources": "Preparing the selected files again with new CPUs "
@@ -566,6 +572,8 @@ class DesktopApp:
                 self.show_release(data)
             elif kind == "job_details":
                 self.show_job_details(data)
+            elif kind == "cluster":
+                self.show_cluster(data)
             elif kind == "jobs_found":
                 self.jobs_found(data)
             elif kind == "jobs_restored":
@@ -927,6 +935,7 @@ class DesktopApp:
             "script": self.script_button,
             "results": self.results_button,
             "details": self.details_button,
+            "cluster": self.cluster_button,
             "notify": self.notify_button,
             "load_jobs": self.load_button,
             "history": self.history_button,
@@ -973,6 +982,7 @@ class DesktopApp:
             self.clear_button,
             self.settings_button,
             self.test_connection_button,
+            self.cluster_button,
         ):
             widget.configure(state="disabled" if self.busy else "normal")
         self.preview_button.configure(
@@ -2294,6 +2304,47 @@ class DesktopApp:
             self.controller.request("job_details", chosen, dict(self.settings))
         elif not self.busy:
             self.start("job_details", chosen, dict(self.settings))
+
+    def cluster(self):
+        if not self.busy and self.settings_ready():
+            self.start("cluster_info", dict(self.settings), False)
+
+    def check_cluster_again(self, dialog):
+        if self.busy or not messagebox.askyesno(
+            "Check the cluster again?",
+            "Inkly will run read-only Slurm and module commands on the HPC, "
+            "usually under a minute, and save what it finds. Nothing is "
+            "submitted and nothing is changed.",
+            parent=dialog,
+            default="no",
+        ):
+            return
+        dialog.destroy()
+        self.start("cluster_info", dict(self.settings), True)
+
+    def show_cluster(self, report):
+        if report.get("cluster"):
+            self.subtitle.configure(
+                text=f"Gaussian calculations on {report['cluster']}"
+            )
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Cluster")
+        dialog.geometry("900x600")
+        dialog.columnconfigure(0, weight=1)
+        dialog.rowconfigure(0, weight=1)
+        text = tk.Text(dialog, wrap="word", font=("Consolas", 10))
+        text.grid(row=0, column=0, sticky="nsew")
+        scroll = ttk.Scrollbar(dialog, orient="vertical", command=text.yview)
+        scroll.grid(row=0, column=1, sticky="ns")
+        text.configure(yscrollcommand=scroll.set)
+        text.insert("1.0", status.cluster_text(report))
+        text.configure(state="disabled")
+        bar = ttk.Frame(dialog, padding=8)
+        bar.grid(row=1, column=0, columnspan=2, sticky="e")
+        ttk.Button(
+            bar, text="Check again", command=lambda: self.check_cluster_again(dialog)
+        ).pack(side="left", padx=(0, 8))
+        ttk.Button(bar, text="Close", command=dialog.destroy).pack(side="left")
 
     def show_job_details(self, details):
         dialog = tk.Toplevel(self.root)

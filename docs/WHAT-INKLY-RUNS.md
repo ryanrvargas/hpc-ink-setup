@@ -43,8 +43,9 @@ cluster changes.
 
 **What it keeps.** Cluster facts go in `~/.inkly/cluster/<cluster>.json`:
 partitions, node types, modules, where Gaussian is installed and its group.
-The person's own accounts, QOS, groups and usable partitions go in
-`<cluster>.user.json`. Both files are private to the person (mode 0600).
+The person's own accounts, QOS and usable partitions go in
+`<cluster>.user.json`, with only the groups that matter (the Gaussian license
+group and groups a partition is limited to). Both files are private to the person (mode 0600).
 Other users' names or jobs are never requested, so they can't appear in
 either file.
 

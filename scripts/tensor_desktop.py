@@ -1761,14 +1761,25 @@ class DesktopApp:
             "Confirm HPC submission", text, parent=self.root, default="no"
         ):
             return
+        first_runs = review.get("first_runs") or []
+        if first_runs and not messagebox.askyesno(
+            "Confirm the first job on this cluster",
+            "\n\n".join(f"{run['name']}\n{run['text']}" for run in first_runs[:4])
+            + (f"\n\n…and {len(first_runs) - 4} more." if len(first_runs) > 4 else "")
+            + "\n\nSubmit these jobs with those settings?",
+            parent=self.root,
+            default="no",
+        ):
+            return
+        approval = (review["id"], True) + ((True,) if first_runs else ())
         if self.watching():
             self.review = None  # Approval is used once.
-            self.controller.request("submit", review["id"], True)
+            self.controller.request("submit", *approval)
             self.log("Submitting on the open connection; watching continues.")
             self.refresh_overview()
             self.buttons()
         else:
-            self.start("submit", review["id"], True)
+            self.start("submit", *approval)
 
     def stop(self):
         if self.watching() and not self.stop_deadline:

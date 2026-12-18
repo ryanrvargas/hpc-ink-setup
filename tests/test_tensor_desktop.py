@@ -4525,3 +4525,163 @@ def test_native_run_again_on_unconfirmed_rows_checks_after_a_warning(
     finally:
         app.busy, app.action = False, None
         app.close()
+
+
+BASIS = {
+    "source": "discovered",
+    "cluster": "riverbend",
+    "partition": "cpu",
+    "account": None,
+    "qos": None,
+    "module": "gaussian/g16.C02",
+    "module_is_cluster_default": True,
+    "partition_rules_known": True,
+}
+
+
+def mark_first_run(workflow, *paths):
+    """Make the previewed files first runs on a probed cluster."""
+    extra = {
+        "first_run": True,
+        "cluster_basis": BASIS,
+        "slurm_check": {"result": "accepted", "checked": "2026-12-18T12:00:00Z"},
+    }
+    for path in paths:
+        record_for(workflow, path).update(extra)
+    for item in workflow.controller.items:
+        if item["path"] in paths:
+            item["response"].update(extra)
+
+
+def submit_requests(workflow):
+    sent = []
+    original = workflow.controller.session.exchange
+
+    def exchange(request, **kwargs):
+        if request["action"] == "submit":
+            sent.append(dict(request))
+        return original(request, **kwargs)
+
+    workflow.controller.session.exchange = exchange
+    return sent
+
+
+def test_a_first_run_is_described_for_the_window(workflow):
+    w = workflow
+    w.controller.preview(w.paths, SETTINGS)
+    mark_first_run(w, w.paths[0])
+    review = w.controller.review()
+    assert [run["name"] for run in review["first_runs"]] == [w.paths[0].name]
+    text = review["first_runs"][0]["text"]
+    assert "First Gaussian job on riverbend" in text
+    assert "partition cpu" in text and "module gaussian/g16.C02" in text
+    assert "Slurm accepted the script in a test" in text
+    assert "account" not in text and "QOS" not in text
+
+
+def test_a_first_run_is_not_submitted_without_its_own_confirmation(workflow):
+    w = workflow
+    w.controller.preview(w.paths[:1], SETTINGS)
+    mark_first_run(w, w.paths[0])
+    sent = submit_requests(w)
+    review_id = w.controller.review_id
+    with pytest.raises(ValueError, match="first Gaussian job on a probed cluster"):
+        w.controller.submit(review_id, True)
+    assert sent == [] and w.controller.review_id == review_id  # Approval not used.
+    w.controller.submit(review_id, True, True)
+    assert sent == [{"action": "submit", "confirm": True, "confirm_first_run": True}]
+
+
+def test_only_the_first_runs_carry_the_extra_confirmation(workflow):
+    w = workflow
+    w.controller.preview(w.paths, SETTINGS)
+    mark_first_run(w, w.paths[0])
+    sent = submit_requests(w)
+    w.controller.submit(w.controller.review_id, True, True)
+    assert sent == [
+        {"action": "submit", "confirm": True, "confirm_first_run": True},
+        {"action": "submit", "confirm": True},
+    ]
+
+
+def test_ordinary_jobs_need_no_extra_confirmation(workflow):
+    w = workflow
+    w.controller.preview(w.paths[:1], SETTINGS)
+    assert w.controller.review()["first_runs"] == []
+    sent = submit_requests(w)
+    w.controller.submit(w.controller.review_id, True)
+    assert sent == [{"action": "submit", "confirm": True}]
+
+
+def test_the_bridge_wording_and_request_for_a_first_run():
+    bridge = backend.bridge
+    response = {
+        "first_run": True,
+        "cluster_basis": {
+            **BASIS,
+            "account": "chem",
+            "qos": "normal",
+            "module_is_cluster_default": False,
+            "partition_rules_known": False,
+        },
+        "slurm_check": {"result": "unavailable"},
+    }
+    text = bridge.first_run_text(response)
+    assert "partition cpu, account chem, QOS normal" in text
+    assert "not the cluster's default module" in text
+    assert "could not read who may use this partition" in text
+    assert "could not be asked to test" in text
+    assert bridge.first_run_text({"first_run": False}) is None
+    assert bridge.submit_request(response, False) == {
+        "action": "submit",
+        "confirm": True,
+    }
+    assert bridge.submit_request(response, True)["confirm_first_run"] is True
+    assert "confirm_first_run" not in bridge.submit_request({}, True)
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32" and not os.environ.get("DISPLAY"),
+    reason="Native Tk display required",
+)
+def test_native_window_asks_separately_for_a_first_run(workflow, tmp_path, monkeypatch):
+    import tkinter as tk
+    import tensor_desktop as gui
+
+    w = workflow
+    root = tk.Tk()
+    root.withdraw()
+    app = gui.DesktopApp(
+        root,
+        controller_factory=lambda emit, askpass: w.controller,
+        settings_path=tmp_path / "gui-settings.json",
+    )
+    try:
+        app.add_paths(w.paths[:1])
+        w.controller.preview(w.paths[:1], SETTINGS)
+        mark_first_run(w, w.paths[0])
+        w.events.clear()
+        w.events.append(("review", w.controller.review()))
+        for event in w.events:
+            app.events.put(event)
+        app.drain()
+        scheduled, questions = [], []
+        monkeypatch.setattr(app, "start", lambda *args: scheduled.append(args))
+        answers = iter([True, False])
+
+        def ask(title, text, **kwargs):
+            questions.append((title, text, kwargs.get("default")))
+            return next(answers)
+
+        monkeypatch.setattr(gui.messagebox, "askyesno", ask)
+        app.submit_button.invoke()
+        assert len(questions) == 2 and not scheduled
+        assert questions[1][0] == "Confirm the first job on this cluster"
+        assert "First Gaussian job on riverbend" in questions[1][1]
+        assert questions[1][2] == "no"
+        answers = iter([True, True])
+        app.review = w.controller.review()
+        app.submit_button.invoke()
+        assert scheduled == [("submit", w.controller.review_id, True, True)]
+    finally:
+        app.close()

@@ -464,6 +464,63 @@ def _preview(response):
     print("Original input is preserved. TENSOR retains scientific setup and analysis.")
 
 
+def first_run_text(response):
+    """What a person must see before the first job on a probed cluster.
+
+    None for any job that is not a first run. The wording is shared by the
+    window, the picker and this command line.
+    """
+    if response.get("first_run") is not True:
+        return None
+    basis = response.get("cluster_basis") or {}
+    placed = f"partition {basis.get('partition', '?')}"
+    if basis.get("account"):
+        placed += f", account {basis['account']}"
+    if basis.get("qos"):
+        placed += f", QOS {basis['qos']}"
+    module = str(basis.get("module", "?"))
+    if basis.get("module_is_cluster_default") is not True:
+        module += " (not the cluster's default module)"
+    lines = [
+        f"First Gaussian job on {basis.get('cluster', 'this cluster')}.",
+        "Inkly has not run Gaussian here before. It chose these settings from "
+        "what it found on the cluster, and nobody has checked them:",
+        f"  {placed}",
+        f"  module {module}",
+    ]
+    if basis.get("partition_rules_known") is not True:
+        lines.append("  Inkly could not read who may use this partition.")
+    check = (response.get("slurm_check") or {}).get("result")
+    lines.append(
+        "  Slurm accepted the script in a test (nothing was submitted)."
+        if check == "accepted"
+        else "  Slurm could not be asked to test the script."
+    )
+    lines.append("Read the script before you confirm.")
+    return "\n".join(lines)
+
+
+def _confirm_first_run(response):
+    text = first_run_text(response)
+    if text is None:
+        return True
+    print(text)
+    return (
+        input("Type 'first run' to submit it, or Enter to leave it prepared: ")
+        .strip()
+        .lower()
+        == "first run"
+    )
+
+
+def submit_request(response, first_run_confirmed):
+    """The submit request; the first-run flag only when it was confirmed."""
+    request = {"action": "submit", "confirm": True}
+    if response.get("first_run") is True and first_run_confirmed:
+        request["confirm_first_run"] = True
+    return request
+
+
 def _confirm(response):
     if not sys.stdin.isatty():
         raise ValueError(
@@ -551,6 +608,11 @@ def main(argv=None):
         command.add_argument("receipt", type=Path)
         if action == "submit":
             command.add_argument("--confirm", action="store_true", required=True)
+            command.add_argument(
+                "--confirm-first-run",
+                action="store_true",
+                help="Also confirm the first Gaussian job on a probed cluster",
+            )
         if action == "fetch":
             command.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
@@ -565,6 +627,8 @@ def main(argv=None):
                 "action": args.action,
                 "confirm": args.action == "submit" and args.confirm,
             }
+            if args.action == "submit" and args.confirm_first_run:
+                request["confirm_first_run"] = True
         if args.action in {"run", "resume"}:
             with Session(receipt, args.ssh) as session:
                 response = session.exchange(
@@ -578,12 +642,12 @@ def main(argv=None):
                             "Prepared only. Use resume with the recovery receipt to continue."
                         )
                         return 0
-                    if not _confirm(response):
+                    if not _confirm(response) or not _confirm_first_run(response):
                         print(
                             "Prepared only; nothing submitted. Use resume with the receipt to continue."
                         )
                         return 0
-                    response = session.exchange({"action": "submit", "confirm": True})
+                    response = session.exchange(submit_request(response, True))
                     print(
                         f"Submitted job {response['job_id']}. Ctrl+C stops waiting, not the job."
                     )

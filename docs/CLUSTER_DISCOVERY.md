@@ -45,6 +45,17 @@ Files in `~/.inkly/cluster/`, readable only by you:
 Run the probe again after the cluster changes (a Slurm upgrade, new
 partitions, new modules).
 
+## Using the result
+
+On a cluster Inkly has no profile for, preparing a Gaussian job uses this
+result to pick the partition, account and QOS, and to name the module, license
+group and scratch folder. The first job there is a first run that has to be
+confirmed separately. See "Clusters Inkly has only probed" in
+[CLUSTER_PROFILES.md](CLUSTER_PROFILES.md).
+
+`~/.inkly/cluster/<cluster>.recipes.json` records which program has run
+correctly with which module. It is private to you, like the other files.
+
 ## Other schedulers
 
 If Slurm isn't found, the probe says whether the cluster looks like PBS,

@@ -85,7 +85,8 @@ def load(slug: str | None = None, hostname: str | None = None):
         saved = sorted(
             path.name[: -len(".json")]
             for path in directory.glob("*.json")
-            if not path.name.endswith(".user.json") and path.name != "hosts.json"
+            if not path.name.endswith((".user.json", ".recipes.json"))
+            and path.name != "hosts.json"
         )
         if len(saved) != 1:
             return None, None
@@ -93,3 +94,23 @@ def load(slug: str | None = None, hostname: str | None = None):
     if not SLUG.fullmatch(slug):
         return None, None
     return _read(directory / f"{slug}.json"), _read(directory / f"{slug}.user.json")
+
+
+def load_recipes(slug: str) -> dict:
+    """What has actually run on this cluster: ``{"programs": {name: record}}``."""
+    if not SLUG.fullmatch(slug):
+        return {"programs": {}}
+    directory = cluster_dir()
+    data = _read(directory / f"{slug}.recipes.json") if directory.is_dir() else None
+    programs = (data or {}).get("programs")
+    return {"programs": programs if isinstance(programs, dict) else {}}
+
+
+def record_run(slug: str, program: str, module: str, when: str) -> Path:
+    """Remember that ``program`` ran correctly here with this module."""
+    if not SLUG.fullmatch(slug) or not SLUG.fullmatch(program):
+        raise ValueError("Unexpected cluster or program name")
+    recipes = load_recipes(slug)
+    recipes["programs"][program] = {"module": module, "level": "ran", "ran_at": when}
+    recipes["schema_version"] = 1
+    return _write(private_directory(cluster_dir()), f"{slug}.recipes.json", recipes)

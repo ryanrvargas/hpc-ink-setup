@@ -431,6 +431,12 @@ def handle(request, root=None):
             raise ValueError("Input must be nonempty and at most 5 MiB")
         stages = _validate_input(data)
         profile = resolve_cluster_profile()
+        if profile is None:
+            raise ValueError(
+                "No cluster profile matches this HPC. Inkly includes one for "
+                "Cuttlefish; for another cluster, add one to "
+                "~/.inkly/cluster_profiles/ (see docs/CLUSTER_PROFILES.md)."
+            )
         spec, resources = _resource_preview(data, request, profile)
         digest = hashlib.sha256(data).hexdigest()
         script = generate_sbatch(

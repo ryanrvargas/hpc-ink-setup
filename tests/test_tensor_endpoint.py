@@ -1218,3 +1218,19 @@ def test_which_sbatch_failures_count_as_a_clear_refusal(reason, clear):
         submission.refusal(subprocess.CompletedProcess(["sbatch"], 0, "5\n", ""))
         is None
     )
+
+
+def test_prepare_without_a_cluster_profile_explains_what_to_do(tmp_path, monkeypatch):
+    monkeypatch.setenv("INKLY_CLUSTER_PROFILE", str(tmp_path / "missing.toml"))
+    request = {
+        "action": "prepare",
+        "bundle": "b" * 32,
+        "name": "sample_1.gjf",
+        "data": base64.b64encode(INPUT).decode(),
+        "cpus": 2,
+        "memory_mib": 1024,
+        "hours": 1,
+    }
+    with pytest.raises(ValueError, match="No cluster profile matches this HPC"):
+        tensor.handle(request, tmp_path / "bundles")
+    assert not (tmp_path / "bundles" / ("b" * 32)).exists()

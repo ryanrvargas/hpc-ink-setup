@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -333,6 +334,23 @@ def _revise(directory, receipt, request):
     }
 
 
+def _remember_run(receipt):
+    """Note that Gaussian ran correctly on a probed cluster with this module.
+
+    Only jobs prepared from a probe result are recorded. The record is a
+    convenience, so a folder that cannot be written never blocks a result.
+    """
+    basis = receipt.get("cluster_basis")
+    if not basis or basis.get("source") != "discovered":
+        return
+    try:
+        discovery_store.record_run(
+            basis["cluster"], "gaussian", basis["module"], _now()
+        )
+    except (OSError, ValueError, KeyError):
+        pass
+
+
 def _now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -490,6 +508,17 @@ def handle(request, root=None):
         private_directory(directory)
         _write(directory / name, data)
         _write(directory / "job.sbatch", script.encode())
+        accepted = None
+        if profile.get("discovered"):
+            # Settings no person has checked on this cluster: ask Slurm now,
+            # while nothing exists to clean up but this folder.
+            try:
+                accepted = script_revision.test_only(
+                    _scheduler, directory, "job.sbatch", f"inkly:{bundle}"
+                )
+            except ValueError:
+                shutil.rmtree(directory)
+                raise
         receipt = {
             "bundle": bundle,
             "name": name,
@@ -513,6 +542,10 @@ def handle(request, root=None):
                 "partition_rules_known": placement["usable"] == "yes",
             }
             receipt["first_run"] = gaussian["runtime_verified"] is not True
+            receipt["slurm_check"] = {
+                "result": "accepted" if accepted is None else "unavailable",
+                "checked": _now(),
+            }
         _save(directory / "receipt.json", receipt)
         return {**receipt, "script": script}
 
@@ -604,6 +637,7 @@ def handle(request, root=None):
             or b"Error termination" in data
         ):
             raise ValueError("Gaussian output is incomplete or reports an error")
+        _remember_run(receipt)
         return {
             "bundle": bundle,
             "name": name,

@@ -1,0 +1,14 @@
+Configuration data as of 2026-12-18T12:00:00
+AccountingStorageEnforce = associations,limits,qos
+ClusterName             = riverbend
+DefMemPerCPU            = 3900
+EnforcePartLimits       = ALL
+GresTypes               = gpu
+JobSubmitPlugins        = lua
+MaxArraySize            = 10001
+MaxMemPerCPU            = UNLIMITED
+PrivateData             = none
+SelectType              = select/cons_tres
+SelectTypeParameters    = CR_Core_Memory
+SLURM_VERSION           = 24.11.1
+TaskPlugin              = task/affinity,task/cgroup

@@ -1,0 +1,4 @@
+gaussian/avx2/g16_rev_c02
+gaussian/sse4/g16_rev_c01
+orca/6.0.1
+xtb/6.6.1

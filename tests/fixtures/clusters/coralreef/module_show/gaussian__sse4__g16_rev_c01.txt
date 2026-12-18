@@ -1,0 +1,3 @@
+   /opt/modulefiles/gaussian/sse4/g16_rev_c01.lua:
+setenv("g16root","/opt/apps/gaussian/c01")
+prepend_path("PATH","/opt/apps/gaussian/c01/g16")

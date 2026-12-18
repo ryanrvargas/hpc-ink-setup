@@ -500,6 +500,18 @@ def confirm(items):
             return answer == f"submit {len(ready)}"
 
 
+def confirm_first_runs(items):
+    """A separate yes for each first job on a probed cluster."""
+    for item in items:
+        text = bridge.first_run_text(item["response"])
+        if text is None or item["response"]["submission"] != "PREPARED":
+            continue
+        print(f"\n{item['path'].name}\n{text}")
+        answer = input("Type 'first run' to submit it, or Enter to leave it prepared: ")
+        item["first_run_confirmed"] = answer.strip().lower() == "first run"
+    return True
+
+
 def collect(session, item, report=print):
     result = session.exchange({"action": "fetch"}, receipt=item["receipt"])
     expected = item["path"].with_suffix(".log").name
@@ -586,10 +598,19 @@ def handoff(items, settings, mode, ssh, interval=30):
                     "Nothing submitted. Existing jobs continue; keep all receipts to resume."
                 )
                 return
+            confirm_first_runs(items)
             for item in items:
                 if item["response"]["submission"] == "PREPARED":
+                    if item["response"].get("first_run") is True and not item.get(
+                        "first_run_confirmed"
+                    ):
+                        print(
+                            f"Left prepared: {item['path'].name} (first run not confirmed)"
+                        )
+                        continue
                     response = session.exchange(
-                        {"action": "submit", "confirm": True}, receipt=item["receipt"]
+                        bridge.submit_request(item["response"], True),
+                        receipt=item["receipt"],
                     )
                     print(f"Submitted {item['path'].name}: job {response['job_id']}")
         print("Ctrl+C stops monitoring; it does not cancel submitted jobs.")

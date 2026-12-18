@@ -247,8 +247,8 @@ def test_cluster_facts_never_name_the_person(monkeypatch, name):
     assert meta["home"] not in text
     assert f'"{meta["user"]}"' not in text and f"/{meta['user']}" not in text
     assert "accounts" not in facts and "groups" not in facts
-    # The person's own record does say who they are, and stays private.
-    assert access["groups"] == sorted(meta["groups"])
+    # The person's own record stays private, and keeps only groups that matter.
+    assert set(access["groups"]) <= set(meta["groups"])
 
 
 @pytest.mark.parametrize("name", ["riverbend", "oldiron", "coralreef", "sandbar"])
@@ -378,3 +378,41 @@ def test_fingerprint_ignores_home_module_folders_and_order():
     second = probe_module.fingerprint("23.02", parts, ["/sys"], "/home/y")
     assert first == second
     assert probe_module.fingerprint("23.11", parts, ["/sys"], "/home/x") != first
+
+
+@pytest.mark.parametrize(
+    "name, expected",
+    [
+        ("riverbend", ["g16users"]),
+        ("coralreef", []),
+        ("oldiron", []),
+        ("sandbar", []),
+    ],
+)
+def test_only_the_groups_that_matter_are_kept(monkeypatch, name, expected):
+    facts, access, _ = load_cluster(name, monkeypatch)
+    meta = json.loads((CLUSTERS / name / "meta.json").read_text())
+    assert access["groups"] == expected
+    # Their own name and unrelated groups are not saved.
+    assert meta["user"] not in access["groups"]
+    assert "chem" not in access["groups"]
+    # The license check still uses every group they belong to.
+    if name == "riverbend":
+        assert access["gaussian_license"] is True
+
+
+def test_a_group_a_partition_is_limited_to_is_kept_when_you_belong_to_it(monkeypatch):
+    original = json.loads((CLUSTERS / "riverbend" / "meta.json").read_text())
+    original["groups"].append("bigmem-users")
+    real_loads = json.loads
+
+    def loads(text, *args, **kwargs):
+        data = real_loads(text, *args, **kwargs)
+        if isinstance(data, dict) and data.get("user") == "alice":
+            data["groups"] = original["groups"]
+        return data
+
+    monkeypatch.setattr(json, "loads", loads)
+    facts, access, _ = load_cluster("riverbend", monkeypatch)
+    assert access["groups"] == ["bigmem-users", "g16users"]
+    assert access["partitions"]["bigmem"]["usable"] == "yes"

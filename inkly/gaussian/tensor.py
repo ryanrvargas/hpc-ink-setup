@@ -16,6 +16,9 @@ import tempfile
 import time
 
 from inkly.cluster_profile import resolve_cluster_profile
+from inkly.discovery import store as discovery_store
+from inkly.discovery.profile import NoDiscoveredProfile, discovered_profile
+from inkly.discovery.selection import choose_settings
 from inkly.core.storage import history_lock, private_directory, private_open
 from inkly.gaussian.job_spec import GaussianJobSpec
 from inkly.gaussian.job_insights import job_details
@@ -112,6 +115,14 @@ def _validate_input(data):
 def _scheduler(args, directory):
     return subprocess.run(
         args, cwd=directory, capture_output=True, text=True, timeout=30, check=False
+    )
+
+
+def _profile_chosen_explicitly() -> bool:
+    """A profile named in the environment is never replaced by discovery."""
+    return any(
+        os.environ.get(name, "").strip()
+        for name in ("INKLY_CLUSTER_PROFILE", "INKLY_CLUSTER_PROFILE_NAME")
     )
 
 
@@ -431,20 +442,48 @@ def handle(request, root=None):
             raise ValueError("Input must be nonempty and at most 5 MiB")
         stages = _validate_input(data)
         profile = resolve_cluster_profile()
+        facts = access = None
+        if profile is None and not _profile_chosen_explicitly():
+            facts, access = discovery_store.load()
+            if facts is not None:
+                try:
+                    profile = discovered_profile(
+                        facts,
+                        access,
+                        discovery_store.load_recipes(facts["cluster"]),
+                    )
+                except NoDiscoveredProfile as error:
+                    raise ValueError(str(error)) from None
         if profile is None:
             raise ValueError(
                 "No cluster profile matches this HPC. Inkly includes one for "
-                "Cuttlefish; for another cluster, add one to "
+                "Cuttlefish. For another Slurm cluster, run `ink cluster probe` "
+                "on the HPC so Inkly can learn it, or add a profile to "
                 "~/.inkly/cluster_profiles/ (see docs/CLUSTER_PROFILES.md)."
             )
         spec, resources = _resource_preview(data, request, profile)
         digest = hashlib.sha256(data).hexdigest()
+        placement = {}
+        if profile.get("discovered"):
+            hours = resources["hours"]
+            if type(hours) is not int:
+                raise ValueError("hours must be an integer from 1 to 336")
+            placement = choose_settings(
+                facts,
+                access,
+                cpus=spec.cpus,
+                memory_mib=spec.slurm_memory_mib,
+                hours=hours,
+            )
         script = generate_sbatch(
             spec,
             profile,
             tensor_output=True,
             input_sha256=digest,
             hours=resources["hours"],
+            partition=placement.get("partition"),
+            account=placement.get("account"),
+            qos=placement.get("qos"),
         )
         # Exclusive creation makes interrupted preparation safe to identify.
         directory.mkdir(mode=0o700)
@@ -460,6 +499,20 @@ def handle(request, root=None):
             "submission": "PREPARED",
             "resources": resources,
         }
+        if profile.get("discovered"):
+            gaussian = profile["software"]["gaussian"]
+            receipt["cluster_basis"] = {
+                "source": "discovered",
+                "cluster": profile["name"],
+                "checked": profile.get("verified_on"),
+                "partition": placement["partition"],
+                "account": placement["account"],
+                "qos": placement["qos"],
+                "module": gaussian["advertised_default_module"],
+                "module_is_cluster_default": gaussian["module_is_cluster_default"],
+                "partition_rules_known": placement["usable"] == "yes",
+            }
+            receipt["first_run"] = gaussian["runtime_verified"] is not True
         _save(directory / "receipt.json", receipt)
         return {**receipt, "script": script}
 
@@ -474,6 +527,16 @@ def handle(request, root=None):
             if receipt["submission"] != "PREPARED":
                 raise ValueError(
                     "Already attempted; check status, never blindly resubmit"
+                )
+            if (
+                receipt.get("first_run")
+                and request.get("confirm_first_run") is not True
+            ):
+                raise ValueError(
+                    "This is the first Gaussian job Inkly would run on this "
+                    "cluster, using settings it discovered rather than ones "
+                    "checked by a person. Review the script and confirm the "
+                    "first run (confirm_first_run) to submit it."
                 )
             for name, key in [
                 (receipt["name"], "sha256"),

@@ -265,3 +265,32 @@ def test_empty_section_fails_closed(profile, tmp_path):
     result = prepare_runtime(sample_script(profile), source, target)
     assert result.returncode != 0
     assert not target.exists()
+
+
+def test_an_unverified_runtime_is_refused_unless_it_is_a_marked_first_run(profile):
+    unverified = copy.deepcopy(profile)
+    unverified["software"]["gaussian"]["runtime_verified"] = False
+    with pytest.raises(ValueError, match="must be verified"):
+        gaussian_target(unverified)
+    unverified["software"]["gaussian"]["first_run_canary"] = True
+    target = gaussian_target(unverified)
+    assert target.verified is False
+    assert gaussian_target(profile).verified is True
+    # A first run changes nothing in the script itself.
+    verified_script = sample_script(profile)
+    assert sample_script(unverified) == verified_script
+    # The marker alone, without an installed Gaussian, is not enough.
+    unverified["software"]["gaussian"]["installed"] = False
+    with pytest.raises(ValueError, match="must be verified"):
+        gaussian_target(unverified)
+
+
+def test_the_partition_can_be_set_per_job_and_is_checked(profile):
+    spec = GaussianJobSpec("job.com", 4, 8192)
+    assert "#SBATCH --partition=general\n" in generate_sbatch(spec, profile)
+    script = generate_sbatch(spec, profile, partition="short")
+    assert "#SBATCH --partition=short\n" in script
+    assert "--partition=general" not in script
+    for bad in ("short;rm", "a b", "../x", "-x"):
+        with pytest.raises(ValueError, match="Unsafe Slurm partition"):
+            generate_sbatch(spec, profile, partition=bad)

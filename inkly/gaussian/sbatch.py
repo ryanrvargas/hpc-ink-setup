@@ -163,6 +163,11 @@ fi
 """
 
 
+def scratch_template_is_safe(value) -> bool:
+    """Whether a scratch location like /scratch/{user} is acceptable."""
+    return isinstance(value, str) and bool(_SAFE_SCRATCH.fullmatch(value))
+
+
 def _profile_dict(value, name):
     if not isinstance(value, dict):
         raise ValueError(f"Missing or invalid {name} configuration")
@@ -194,6 +199,9 @@ class GaussianTarget:
     access_group: str | None
     scratch_template: str
     memory_fraction: Decimal
+    # False for the first job on a cluster Inkly discovered but has not yet run
+    # Gaussian on; the person confirms that job before it is submitted.
+    verified: bool = True
 
 
 def gaussian_target(profile: dict) -> GaussianTarget:
@@ -217,9 +225,9 @@ def gaussian_target(profile: dict) -> GaussianTarget:
     software = _profile_dict(profile.get("software"), "software")
     gaussian = _profile_dict(software.get("gaussian"), "Gaussian")
     slurm = _profile_dict(gaussian.get("slurm"), "Gaussian Slurm")
-    if (
-        gaussian.get("installed") is not True
-        or gaussian.get("runtime_verified") is not True
+    verified = gaussian.get("runtime_verified") is True
+    if gaussian.get("installed") is not True or not (
+        verified or gaussian.get("first_run_canary") is True
     ):
         raise ValueError("Gaussian runtime must be verified before generating jobs")
 
@@ -254,6 +262,7 @@ def gaussian_target(profile: dict) -> GaussianTarget:
         access_group=group,
         scratch_template=scratch,
         memory_fraction=fraction,
+        verified=verified,
     )
 
 
@@ -266,18 +275,21 @@ def generate_sbatch(
     hours: int = 1,
     account: str | None = None,
     qos: str | None = None,
+    partition: str | None = None,
 ) -> str:
     """Generate a standalone, single-node Gaussian SBATCH script.
 
     ``account`` and ``qos`` belong to the person submitting, not to the
     cluster, so they are passed in rather than read from the profile. Without
-    them Slurm uses the person's defaults.
+    them Slurm uses the person's defaults. ``partition`` replaces the
+    profile's partition, for clusters where it is chosen per job.
     """
     if not isinstance(spec, GaussianJobSpec):
         raise TypeError("spec must be a GaussianJobSpec")
     target = gaussian_target(profile)
     account = _slurm_name(account, "account")
     qos = _slurm_name(qos, "QOS")
+    partition = _slurm_name(partition, "partition") or target.partition
 
     # Gaussian MB is conservatively treated as decimal MB, below Slurm MiB.
     memory_mb = int(
@@ -300,7 +312,7 @@ def generate_sbatch(
     header = [
         "#!/bin/bash -l",
         f"#SBATCH --job-name=gaussian_{job_name}",
-        f"#SBATCH --partition={target.partition}",
+        f"#SBATCH --partition={partition}",
     ]
     if account:
         header.append(f"#SBATCH --account={account}")

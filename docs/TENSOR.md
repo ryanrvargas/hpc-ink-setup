@@ -427,7 +427,7 @@ returns `generated_script`; `jobs` and `job_details` report `script_edited`.
 | Host key is unknown/changed | Verify the fingerprint through the site; use `connect` for first trust. Never disable host checking to proceed. |
 | Authentication denied/dialog build blocked | Check your account/MFA with the site; use site-approved configured authentication if required by policy. |
 | Invalid Inkly response/missing endpoint | Verify `ink_path`, update/reinstall matching HPC source and repeat the installed endpoint check. |
-| Unsupported/missing cluster profile | Ask the maintainer to validate profile/generator support; do not select another cluster's profile to bypass the check. |
+| Unsupported/missing cluster profile | Add a profile for this cluster as described in [CLUSTER_PROFILES.md](CLUSTER_PROFILES.md), or ask the maintainer to review one; do not select another cluster's profile to bypass the check. |
 | Output not available/failed/timeout | Read the recorded status and HPC diagnostics; fetch accepts only successful jobs. |
 | Receipt/result already exists | Resume the existing job; use a different result directory for another retrieval. A deliberate new calculation needs its own receipt. |
 

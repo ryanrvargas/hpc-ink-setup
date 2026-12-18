@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 
+import re
 import shutil
 from pathlib import Path
 import sys
 
 from inkly.config import ConfigError, TomlParser
+from inkly.core.permissions import shared_group_id
 from inkly.core.shared_storage import prepare_shared_storage
 from inkly.core.storage import private_directory
 
@@ -40,7 +42,35 @@ def verify_default_config():
     DEFAULT_INKLY_HOME.mkdir(parents=True, exist_ok=True)
 
     if not CONFIG_PATH.exists():
-        shutil.copy2(Path(__file__).parent / "config.toml", CONFIG_PATH)
+        template = (Path(__file__).parent / "config.toml").read_text(encoding="utf-8")
+        CONFIG_PATH.write_text(config_for_this_account(template), encoding="utf-8")
+
+
+def config_for_this_account(template: str) -> str:
+    """The template, with shared collection off unless this account is in its lab group.
+
+    The template turns shared logging and conversation sharing on for the lab
+    that owns it. Someone outside that group could never write there, and
+    should not be told they are sharing. A config that already exists is left
+    alone, and anyone can still turn either setting on.
+    """
+    match = re.search(r"(?ms)^\[logging\.shared\]\n(?P<body>.*?)(?=^\[|\Z)", template)
+    if not match:
+        return template
+    body = match["body"]
+    group = re.search(r'(?m)^group\s*=\s*"([^"]*)"', body)
+    if group and group[1]:
+        try:
+            shared_group_id(group[1])
+            return template  # A member of the lab group: the lab's defaults apply.
+        except (PermissionError, OSError):
+            pass
+    off = re.sub(r"(?m)^(enabled|share_conversations) = true", r"\1 = false", body)
+    note = (
+        "# Off here: this account is not in the lab group named below. Set\n"
+        "# enabled to true to collect, once a group you belong to is configured.\n"
+    )
+    return template[: match.start("body")] + note + off + template[match.end("body") :]
 
 
 # Directory Verification & Setup

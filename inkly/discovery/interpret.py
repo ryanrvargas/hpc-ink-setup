@@ -247,6 +247,21 @@ class _Session:
     def seen(self) -> str:
         return _squash(" ".join(entry["text"] for entry in self.transcript))
 
+    def line_with(self, module):
+        """The first line of a lookup result that names ``module``, or None."""
+        pattern = re.compile(
+            r"(?<![A-Za-z0-9._+/-])" + re.escape(module) + r"(?![A-Za-z0-9._+-])"
+        )
+        for entry in self.transcript:
+            for line in str(entry["text"]).splitlines():
+                if pattern.search(line):
+                    return _squash(line)[: EVIDENCE_CHARS[1]]
+        for entry in self.transcript:
+            if entry["label"] == f"show {module}":
+                first = next(iter(str(entry["text"]).splitlines()), "")
+                return _squash(f"module show {module}: {first}")[: EVIDENCE_CHARS[1]]
+        return None
+
     def show(self, module, by):
         """Run 'module show' once per module; return the parsed result or None."""
         if module in self.shows:
@@ -361,22 +376,38 @@ def check_proposal(
         return reject("that question is not open")
     if not isinstance(value, str) or not value.strip():
         return reject("no answer given")
-    if not isinstance(evidence, str):
-        return reject("no evidence")
-    quote = _squash(evidence)
-    if not EVIDENCE_CHARS[0] <= len(quote) <= EVIDENCE_CHARS[1]:
-        return reject("the evidence is the wrong length")
-    if quote not in session.seen():
-        return reject("the evidence was not in the lookup results")
-
     names, defaults = session.names, session.defaults
+    module_answer = None
     if field in MODULE_FIELDS:
-        module = _resolve_module(value.strip(), names, defaults)
-        if module is None:
+        module_answer = _resolve_module(value.strip(), names, defaults)
+        if module_answer is None:
             return reject("that module is not on the cluster's list")
+    quote = _squash(evidence) if isinstance(evidence, str) else ""
+    quoted_ok = (
+        EVIDENCE_CHARS[0] <= len(quote) <= EVIDENCE_CHARS[1] and quote in session.seen()
+    )
+    if module_answer is not None:
+        # The quote is for the person reading the answer. What Inkly relies on is
+        # that the module showed up in a lookup result, so when the model quotes a
+        # heading instead of the module's line, Inkly uses the line itself.
+        mentions = module_answer.split("/", 1)[0].lower() in quote.lower()
+        if not (quoted_ok and mentions):
+            line = session.line_with(module_answer)
+            if line is None:
+                return reject("the module did not appear in any lookup result")
+            quote = line
+            record["evidence"] = line
+    else:
+        if not isinstance(evidence, str):
+            return reject("no evidence")
+        if not EVIDENCE_CHARS[0] <= len(quote) <= EVIDENCE_CHARS[1]:
+            return reject("the evidence is the wrong length")
+        if quote not in session.seen():
+            return reject("the evidence was not in the lookup results")
+
+    if field in MODULE_FIELDS:
+        module = module_answer
         record["value"] = module
-        if module.split("/", 1)[0].lower() not in quote.lower():
-            return reject("the evidence does not mention the module")
         if field == "orca_needs":
             mpi = environment.find_programs(names, defaults).get("openmpi")
             if not mpi or module not in mpi["modules"]:
@@ -499,7 +530,10 @@ def run(
             )
         else:
             record["rejected"].append(
-                {key: result.get(key) for key in ("field", "value", "reason")}
+                {
+                    key: result.get(key)
+                    for key in ("field", "value", "evidence", "reason")
+                }
             )
     # One answer per question: keep the first accepted.
     seen_fields, unique = set(), []

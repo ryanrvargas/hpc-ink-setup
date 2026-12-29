@@ -294,18 +294,6 @@ def proposal_result(monkeypatch, proposal, facts=None):
     "proposal,reason",
     [
         (
-            {"field": "orca_module", "value": "orca/6.0.1", "evidence": "sure"},
-            "the evidence is the wrong length",
-        ),
-        (
-            {
-                "field": "orca_module",
-                "value": "orca/6.0.1",
-                "evidence": "prepend_path PATH /somewhere/else/orca",
-            },
-            "the evidence was not in the lookup results",
-        ),
-        (
             {
                 "field": "orca_module",
                 "value": "orca/9.9",
@@ -319,7 +307,7 @@ def proposal_result(monkeypatch, proposal, facts=None):
                 "value": "xtb/6.7.1",
                 "evidence": 'prepend_path("PATH","/apps/orca/6.0.1")',
             },
-            "the evidence does not mention the module",
+            "the module did not appear in any lookup result",
         ),
         (
             {
@@ -343,6 +331,73 @@ def test_a_proposal_that_fails_a_check_is_rejected(monkeypatch, proposal, reason
     result = proposal_result(monkeypatch, proposal)
     assert result["accepted"] == []
     assert result["rejected"][0]["reason"] == reason
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "sure",
+        "Lookup search orca:",
+        "prepend_path PATH /somewhere/else/orca",
+        None,
+        "x" * 500,
+    ],
+)
+def test_a_module_the_model_was_shown_is_kept_with_the_line_that_names_it(
+    monkeypatch, quote
+):
+    """The model's own quote is for reading; what counts is the module in a lookup."""
+    proposal = {"field": "orca_module", "value": "orca/6.0.1", "evidence": quote}
+    result = proposal_result(monkeypatch, proposal)
+    assert [item["value"] for item in result["accepted"]] == ["orca/6.0.1"]
+    evidence = result["accepted"][0]["evidence"]
+    assert "orca" in evidence.lower() and evidence != quote
+    assert len(evidence) <= interpret.EVIDENCE_CHARS[1]
+
+
+def test_a_good_quote_is_kept_as_the_model_gave_it(monkeypatch):
+    quote = 'prepend_path("PATH","/apps/orca/6.0.1")'
+    proposal = {"field": "orca_module", "value": "orca/6.0.1", "evidence": quote}
+    result = proposal_result(monkeypatch, proposal)
+    assert result["accepted"][0]["evidence"] == quote
+
+
+def test_a_module_that_was_never_shown_is_rejected_even_if_listed(monkeypatch):
+    """A listed module still needs to have appeared in a lookup result."""
+    facts, _ = facts_without(monkeypatch, "orca")
+    model = Model(
+        {"lookup": [{"kind": "show", "module": "xtb/6.7.1"}]},
+        {"proposals": [{"field": "orca_module", "value": "orca/6.0.1"}]},
+    )
+    result, _ = run(facts, model, monkeypatch)
+    assert result["accepted"] == []
+    assert result["rejected"][0]["reason"] == (
+        "the module did not appear in any lookup result"
+    )
+
+
+def test_a_license_group_still_needs_an_exact_quote(monkeypatch):
+    facts, _ = facts_without(monkeypatch, "orca")
+    del facts["programs"]["gaussian"]["license_group"]
+    del facts["programs"]["gaussian"]["install_dir"]
+    model = Model(
+        {"lookup": [{"kind": "show", "module": "gaussian/g16.C02"}]},
+        {
+            "proposals": [
+                {
+                    "field": "gaussian_license_group",
+                    "value": "g16users",
+                    "evidence": "Lookup show gaussian:",
+                }
+            ]
+        },
+    )
+    result, _ = run(facts, model, monkeypatch)
+    assert result["accepted"] == []
+    assert result["rejected"][0]["reason"] in (
+        "the evidence was not in the lookup results",
+        "the evidence does not mention the group",
+    )
 
 
 def test_a_module_without_a_runnable_program_is_rejected(monkeypatch):

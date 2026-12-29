@@ -167,3 +167,31 @@ def test_admin_command_raises_when_cleaned_output_is_empty(monkeypatch):
         assert False, "Expected RuntimeError"
     except RuntimeError as exc:
         assert "empty response" in str(exc).lower()
+
+
+def test_a_reply_that_is_parsed_is_not_streamed_to_the_terminal(monkeypatch):
+    import sys
+
+    cfg = make_config()
+    cfg.ollama.mode = "admin_command"
+    cfg.ollama.command_path = "/opt/ollama/bin/ollama"
+    backend = LLMBackend(cfg)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+
+    def no_stream(*args, **kwargs):
+        raise AssertionError("must not stream")
+
+    def fake_run(cmd, input, **kwargs):
+        return SimpleNamespace(returncode=0, stdout='{"proposals": []}\n', stderr="")
+
+    monkeypatch.setattr(subprocess, "Popen", no_stream)
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert backend.generate("hello", stream=False) == '{"proposals": []}'
+    # The next ordinary call streams again.
+    assert backend._stream is True
+    try:
+        backend.generate("hello")
+    except AssertionError as exc:
+        assert "must not stream" in str(exc)
+    else:
+        raise AssertionError("expected the ordinary call to stream")

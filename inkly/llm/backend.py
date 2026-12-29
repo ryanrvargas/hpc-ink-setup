@@ -70,6 +70,9 @@ class LLMBackend:
         # ollama/state sections because they are not exercising tunnel logic.
         self.ollama_tunnel = None
         self._stdout_lock = threading.Lock()
+        # Streaming to the terminal is for people reading a reply; callers that
+        # parse the reply turn it off with generate(prompt, stream=False).
+        self._stream = True
 
     def selected_model(self) -> str:
         """
@@ -242,7 +245,7 @@ class LLMBackend:
 
         return output
 
-    def generate(self, prompt: str) -> str:
+    def generate(self, prompt: str, *, stream: bool = True) -> str:
         """
         Generate a response with Ollama.
 
@@ -250,11 +253,18 @@ class LLMBackend:
         - trim the prompt to the configured maximum length
         - route the request through the configured Ollama mode
 
+        With ``stream=False`` nothing is printed while the model answers, even
+        in a terminal; the full reply is only returned.
+
         Returns:
             The final text response from Ollama.
         """
         prompt = prompt[: self.max_prompt_length()]
-        return self._generate_ollama(prompt)
+        self._stream = stream
+        try:
+            return self._generate_ollama(prompt)
+        finally:
+            self._stream = True
 
     def _generate_ollama(self, prompt: str) -> str:
         """
@@ -286,7 +296,7 @@ class LLMBackend:
         ollama_cfg = self.config.ollama
         cmd = [ollama_cfg.command_path, *ollama_cfg.command_args]
 
-        if sys.stdout.isatty():
+        if self._stream and sys.stdout.isatty():
             return self._stream_command(
                 cmd,
                 prompt,
@@ -328,7 +338,7 @@ class LLMBackend:
         elif use_tunnel:
             self._get_ollama_tunnel().ensure_ready()
 
-        if sys.stdout.isatty():
+        if self._stream and sys.stdout.isatty():
             return self._stream_command(
                 cmd,
                 prompt,

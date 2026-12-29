@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 
+from inkly.discovery import interpret
 from inkly.discovery import probe as probe_module
 from inkly.discovery import store
 
@@ -117,6 +118,8 @@ def summary(facts: dict, access: dict, saved=None) -> str:
         if name not in probe_module.INSPECTED_PROGRAMS:
             continue
         text = f"  {name}: {program['default']}"
+        if program.get("source") == "interpreter":
+            text += " (suggested by the model; you confirmed it)"
         if len(program["modules"]) > 1:
             text += f" ({len(program['modules'])} versions)"
         if program.get("needs"):
@@ -166,6 +169,105 @@ def summary(facts: dict, access: dict, saved=None) -> str:
     return "\n".join(lines)
 
 
+def _load_backend():
+    """The configured language model, or None when there is none."""
+    from pathlib import Path
+
+    from inkly.config import TomlParser
+    from inkly.llm.backend import LLMBackend
+
+    try:
+        config = TomlParser(Path.home() / ".inkly" / "config.toml").load()
+    except Exception:
+        return None
+    return LLMBackend(config), config.llm.model
+
+
+def _ask_yes(question: str) -> bool:
+    try:
+        return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
+    except EOFError:
+        return False
+
+
+def _interpret(arguments) -> int:
+    """``ink cluster interpret``: model-assisted gap filling, always checked."""
+    if arguments.dry_run:
+        print(
+            "The model never runs anything. Inkly may run only these read-only lookups:"
+        )
+        for command in interpret.dry_run_text():
+            print(f"  {command}")
+        print("It only looks up modules the cluster lists, or one search word.")
+        return 0
+    facts, _access = store.load()
+    if facts is None or not facts.get("scheduler", {}).get("supported"):
+        print(
+            "No saved cluster check for this host. Run: ink cluster probe",
+            file=sys.stderr,
+        )
+        return 1
+    open_questions = interpret.find_unknowns(facts)
+    if not open_questions:
+        print("The cluster check left nothing open, so there is nothing to ask.")
+        return 0
+    loaded = _load_backend()
+    if loaded is None:
+        print(
+            "No language model is set up for Inkly here, so these questions stay open:",
+            file=sys.stderr,
+        )
+        for field in open_questions:
+            print(f"  {interpret.QUESTIONS[field]}", file=sys.stderr)
+        return 1
+    backend, model = loaded
+    # Cut to the model's own prompt limit so nothing is dropped from the end.
+    limit = backend.max_prompt_length()
+    result = interpret.run(
+        facts,
+        lambda prompt: backend.generate(prompt, stream=False),
+        max_prompt=limit,
+    )
+    if arguments.json:
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 0 if result["status"] in ("ok", "nothing_to_ask") else 1
+    if result["status"] not in ("ok", "nothing_to_ask"):
+        detail = {
+            "model_failed": "the model could not be reached",
+            "unreadable_reply": "the model's reply could not be read",
+            "no_answer": "the model gave no answer",
+        }.get(result["status"], result["status"])
+        print(f"Nothing was changed: {detail}.", file=sys.stderr)
+        return 1
+    lookups = len(result["lookups"])
+    print(f"Open questions: {len(open_questions)}. Lookups run: {lookups}.")
+    for item in result["rejected"]:
+        print(f"Rejected ({item['reason']}): {item['field']} = {item['value']!r}")
+    if not result["accepted"]:
+        print("No answer passed Inkly's checks, so nothing was changed.")
+        return 0
+    confirmed = []
+    interactive = sys.stdin.isatty()
+    for item in result["accepted"]:
+        print()
+        print(f"{interpret.QUESTIONS[item['field']]}")
+        print(f"  Suggested: {item['value']}")
+        print(f"  Evidence:  {item['evidence']}")
+        print(f"  Inkly checked: {item['note']}")
+        if interactive and _ask_yes("Use this answer?"):
+            confirmed.append(item)
+    if not confirmed:
+        if not interactive:
+            print("\nRun this in a terminal to confirm answers; nothing was saved.")
+        return 0
+    path = store.save_interpretation(
+        facts["cluster"], interpret.saved_record(result, confirmed, model)
+    )
+    print(f"\nSaved {len(confirmed)} answer(s) to {path}.")
+    print("Inkly treats them as suggestions until a job runs with them.")
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog="ink cluster",
@@ -179,7 +281,18 @@ def main(argv=None) -> int:
     run.add_argument("--json", action="store_true", help="print the result as JSON")
     show = commands.add_parser("show", help="show the last saved result")
     show.add_argument("--json", action="store_true", help="print the result as JSON")
+    ask = commands.add_parser(
+        "interpret",
+        help="optional: let the language model fill gaps the probe left open",
+    )
+    ask.add_argument(
+        "--dry-run", action="store_true", help="list what it may run, without a model"
+    )
+    ask.add_argument("--json", action="store_true", help="print the result as JSON")
     arguments = parser.parse_args(argv)
+
+    if arguments.command == "interpret":
+        return _interpret(arguments)
 
     if arguments.command == "probe" and arguments.dry_run:
         print("A probe runs only these read-only commands:")

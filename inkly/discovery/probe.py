@@ -75,7 +75,11 @@ def dry_run_commands() -> list[str]:
     shown = [
         slurm_readonly.build_command(name)[1] for name in SLURM_QUERIES + ACCESS_QUERIES
     ]
-    shown += list(environment.SHOWN.values())
+    shown += [
+        command
+        for name, command in environment.SHOWN.items()
+        if name not in environment.INTERPRETER_SCRIPTS
+    ]
     return shown
 
 

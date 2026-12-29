@@ -46,8 +46,15 @@ SCRIPTS = MappingProxyType(
         "module_spider": _between_markers("module -t spider 2>&1"),
         "module_avail": _between_markers("module -t avail 2>&1"),
         "module_show": _between_markers('module show "$1" 2>&1'),
+        # Searches by one word, for the optional interpreter (Lmod, then Tcl).
+        "module_search_lmod": _between_markers('module -t spider "$1" 2>&1'),
+        "module_search_tcl": _between_markers('module -t avail "$1" 2>&1'),
     }
 )
+# Scripts only the optional interpreter runs (a probe never does).
+INTERPRETER_SCRIPTS = frozenset({"module_search_lmod", "module_search_tcl"})
+# Scripts that take one validated word as "$1"; all others take none.
+ARGUMENT_SCRIPTS = frozenset({"module_show", "module_search_lmod", "module_search_tcl"})
 # What people see for each script in a dry run.
 SHOWN = MappingProxyType(
     {
@@ -58,6 +65,8 @@ SHOWN = MappingProxyType(
         "module_spider": "bash -lc 'module -t spider'",
         "module_avail": "bash -lc 'module -t avail'",
         "module_show": "bash -lc 'module show <module>'",
+        "module_search_lmod": "bash -lc 'module -t spider <word>'",
+        "module_search_tcl": "bash -lc 'module -t avail <word>'",
     }
 )
 
@@ -78,13 +87,17 @@ def run_login_shell(name: str, argument: str | None = None) -> ShellResult:
     """Run one fixed script in a login shell and return what it printed."""
     if name not in SCRIPTS:
         raise ValueError(f"{name!r} is not an allowed discovery script")
-    if (argument is None) != (name != "module_show"):
+    if (argument is None) != (name not in ARGUMENT_SCRIPTS):
         raise ValueError(
             f"{name} takes {'a module' if argument is None else 'no'} name"
         )
     if argument is not None and not MODULE_ARGUMENT.fullmatch(argument):
         raise ValueError("Unexpected module name")
-    shown = SHOWN[name].replace("<module>", argument or "")
+    shown = (
+        SHOWN[name]
+        .replace("<module>", argument or "")
+        .replace("<word>", argument or "")
+    )
     bash = shutil.which("bash")
     if bash is None:
         return ShellResult(name, "missing", shown_command=shown)

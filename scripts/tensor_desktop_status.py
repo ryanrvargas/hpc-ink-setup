@@ -179,6 +179,7 @@ TEST_INPUT = (
 
 PROGRAM_LEVELS = {
     "observed": "found on the cluster; Inkly has not run it here",
+    "proposed": "suggested by the model and confirmed by you; Inkly has not run it here",
     "ran": "ran correctly here with Inkly",
     "reviewed": "covered by a reviewed profile",
 }

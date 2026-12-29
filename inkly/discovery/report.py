@@ -26,6 +26,8 @@ def _programs(facts, recipes, profile):
             entry["level"] = recipe.get("level", "ran")
         elif software.get("runtime_verified") is True:
             entry["level"] = "reviewed"
+        elif facts["programs"][name].get("level") == "proposed":
+            entry["level"] = "proposed"
         else:
             entry["level"] = "observed"
         result.append(entry)

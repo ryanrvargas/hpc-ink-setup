@@ -75,7 +75,7 @@ def main() -> int:
 
         return tensor_main(session=True)
     if sys.argv[1:2] == ["cluster"]:
-        # Read-only cluster discovery; never loads the language model.
+        # Cluster discovery. Only `interpret` may load the language model.
         from inkly.discovery.cli import main as cluster_main
 
         return cluster_main(sys.argv[2:])

@@ -16,6 +16,7 @@ import tempfile
 from pathlib import Path
 
 from inkly.core.storage import private_directory, private_open
+from inkly.discovery import interpret
 
 
 SLUG = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
@@ -85,7 +86,9 @@ def load(slug: str | None = None, hostname: str | None = None):
         saved = sorted(
             path.name[: -len(".json")]
             for path in directory.glob("*.json")
-            if not path.name.endswith((".user.json", ".recipes.json"))
+            if not path.name.endswith(
+                (".user.json", ".recipes.json", ".interpreted.json")
+            )
             and path.name != "hosts.json"
         )
         if len(saved) != 1:
@@ -93,7 +96,25 @@ def load(slug: str | None = None, hostname: str | None = None):
         slug = saved[0]
     if not SLUG.fullmatch(slug):
         return None, None
-    return _read(directory / f"{slug}.json"), _read(directory / f"{slug}.user.json")
+    facts = _read(directory / f"{slug}.json")
+    if facts is not None:
+        # Answers the person confirmed fill gaps the probe left; they apply only
+        # to the cluster state they were checked against.
+        facts = interpret.apply_answers(facts, load_interpretation(slug))
+    access = _read(directory / f"{slug}.user.json")
+    gaussian = ((facts or {}).get("programs") or {}).get("gaussian") or {}
+    if (
+        access is not None
+        and gaussian.get("source") == "interpreter"
+        and gaussian.get("license_group")
+        and "gaussian_license" not in access
+    ):
+        # The model named the license group after the probe ran; whether you
+        # belong to it was worked out when you confirmed the answer.
+        saved = (load_interpretation(slug) or {}).get("answers") or {}
+        details = (saved.get("gaussian_license_group") or {}).get("details") or {}
+        access = dict(access, gaussian_license=details.get("member") is True)
+    return facts, access
 
 
 def load_recipes(slug: str) -> dict:
@@ -114,3 +135,18 @@ def record_run(slug: str, program: str, module: str, when: str) -> Path:
     recipes["programs"][program] = {"module": module, "level": "ran", "ran_at": when}
     recipes["schema_version"] = 1
     return _write(private_directory(cluster_dir()), f"{slug}.recipes.json", recipes)
+
+
+def load_interpretation(slug: str) -> dict | None:
+    """The answers the person confirmed from the interpreter, if any."""
+    if not SLUG.fullmatch(slug):
+        return None
+    directory = cluster_dir()
+    return _read(directory / f"{slug}.interpreted.json") if directory.is_dir() else None
+
+
+def save_interpretation(slug: str, record: dict) -> Path:
+    """Keep confirmed interpreter answers (private, like the probe files)."""
+    if not SLUG.fullmatch(slug):
+        raise ValueError("Unexpected cluster name")
+    return _write(private_directory(cluster_dir()), f"{slug}.interpreted.json", record)

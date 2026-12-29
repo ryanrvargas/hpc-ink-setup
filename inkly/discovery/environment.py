@@ -130,29 +130,38 @@ def run_login_shell(name: str, argument: str | None = None) -> ShellResult:
     return ShellResult(name, "ok", text[start + len(BEGIN) + 1 : end], shown)
 
 
-def discover_modules(run_shell=run_login_shell) -> dict:
-    """Which module system the cluster uses, and every module it offers."""
-    commands = []
+def module_environment(run_shell=run_login_shell) -> dict:
+    """Which module system this is and its search path: one quick check."""
     result = run_shell("module_environment")
-    commands.append(result.shown_command)
+    info = {"commands": [result.shown_command], "system": None}
     if not result.ok:
-        return {"system": None, "names": [], "defaults": [], "commands": commands}
+        return info
     lines = (result.output.splitlines() + ["", "", ""])[:3]
     lmod_version, modules_version, modulepath = (line.strip() for line in lines)
     if lmod_version:
-        system, version, attempts = (
-            "lmod",
-            lmod_version,
-            ("lmod_spider_json", "module_spider", "module_avail"),
-        )
+        info.update(system="lmod", version=lmod_version)
     elif modules_version:
-        system, version, attempts = (
-            "environment-modules",
-            modules_version,
-            ("module_avail",),
-        )
+        info.update(system="environment-modules", version=modules_version)
     else:
+        return info
+    info["modulepath"] = [entry for entry in modulepath.split(":") if entry]
+    return info
+
+
+def discover_modules(run_shell=run_login_shell, found=None) -> dict:
+    """Which module system the cluster uses, and every module it offers.
+
+    ``found`` is the result of ``module_environment`` when the caller has it.
+    """
+    info = found or module_environment(run_shell)
+    commands = list(info["commands"])
+    if not info["system"]:
         return {"system": None, "names": [], "defaults": [], "commands": commands}
+    system, version = info["system"], info["version"]
+    if system == "lmod":
+        attempts = ("lmod_spider_json", "module_spider", "module_avail")
+    else:
+        attempts = ("module_avail",)
 
     names, defaults, source = [], [], None
     for script in attempts:
@@ -170,7 +179,7 @@ def discover_modules(run_shell=run_login_shell) -> dict:
     return {
         "system": system,
         "version": version,
-        "modulepath": [entry for entry in modulepath.split(":") if entry],
+        "modulepath": info["modulepath"],
         "names": names,
         "defaults": defaults,
         "listed_with": source,

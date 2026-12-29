@@ -96,6 +96,46 @@ Whether the layer is worth turning on for a model is measured, not assumed:
 scores the model on putting them back. It ships only with no wrong answer that
 passes the checks, at least one right answer, and under two minutes a run.
 
+## Sharing the module list: `ink cluster sync`
+
+The slowest part of a probe is listing every module, and it is the same for
+everyone on the cluster. `ink cluster sync` runs the probe, but first looks in a
+shared folder for a module list that another person left for this cluster. If
+one matches, the module listing is skipped. If none does, it runs the full
+check and then leaves your module list there for the next person. Use
+`--no-share` to read only, and `--dry-run` to see what it reads and writes
+without running anything.
+
+What is shared is only: the cluster name, its fingerprint, the Slurm version,
+the module system and its search path, and the module names with the site's
+default marks. No accounts, QOS, groups, partition rules, job history, user
+names, home paths or program locations are written. Each person still works out
+their own programs, install folders, license groups and access themselves, so
+someone else's file can change which module names are listed and nothing more.
+
+The folder is `/scratch/inkly-public/<cluster>/` (set `INKLY_SHARED_CLUSTER_ROOT`
+to use another place). It is open to all users with the sticky bit, like
+`/tmp`: anyone may add a file, and only a file's owner can replace or delete it.
+Each person writes one file, `u-<12 hex characters>.json`, whose name is a hash
+of their numeric user ID. Anyone who lists the folder can see each file's owner
+and time, so an administrator can tell who has run Inkly there; if that is not
+wanted, set the folder to be read-only for most people or remove it.
+
+A file is used only when all of this holds, and anything else means Inkly runs
+its own full check:
+
+- it is a regular file of at most 1 MiB, never reached through a link, among the
+  newest 20 in the folder;
+- it has the same cluster name, fingerprint and file format;
+- every module name and path in it is well formed;
+- all the files with that fingerprint list the same modules;
+- each program module Inkly then looks at (`module show`) exists on this
+  cluster; if one does not, the shared list is dropped and the full check runs.
+
+Inkly refuses to write into a folder that is open to everyone but lacks the
+sticky bit. The fingerprint changes when the Slurm version, the partitions or the
+system module path change, so a stale list is not reused.
+
 ## Other schedulers
 
 If Slurm isn't found, the probe says whether the cluster looks like PBS,

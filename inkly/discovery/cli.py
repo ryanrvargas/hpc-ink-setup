@@ -8,6 +8,7 @@ import sys
 
 from inkly.discovery import interpret
 from inkly.discovery import probe as probe_module
+from inkly.discovery import shared
 from inkly.discovery import store
 
 
@@ -113,6 +114,11 @@ def summary(facts: dict, access: dict, saved=None) -> str:
         lines.append(
             f"Modules: {modules['system']} {modules.get('version') or ''}".rstrip()
             + f", {modules.get('count', 0)} modules"
+            + (
+                " (list taken from the shared folder)"
+                if modules.get("listed_with") == "shared"
+                else ""
+            )
         )
     for name, program in sorted(facts.get("programs", {}).items()):
         if name not in probe_module.INSPECTED_PROGRAMS:
@@ -268,6 +274,75 @@ def _interpret(arguments) -> int:
     return 0
 
 
+def _sync(arguments) -> int:
+    """``ink cluster sync``: the shared folder first, a full check if needed."""
+    root = shared.shared_root()
+    if arguments.dry_run:
+        print("Reads only these commands (same as `ink cluster probe --dry-run`):")
+        for command in probe_module.dry_run_commands():
+            print(f"  {command}")
+        print(f"\nReads the shared folder {root}/<cluster>/ (regular files only).")
+        if arguments.no_share:
+            print("Writes nothing to it (--no-share).")
+        else:
+            print(
+                f"After a full check it writes one file there, {root}/<cluster>/"
+                "u-<id>.json, holding only:"
+            )
+            print("  the cluster name, its fingerprint, the Slurm version,")
+            print("  the module system and search path, and the module names.")
+            print(
+                "It holds no accounts, QOS, groups, job history, user names or home paths."
+            )
+            print(
+                "Folders it creates, if missing: mode 1777 (open, sticky, like /tmp)."
+            )
+        return 0
+    facts, access = probe_module.probe(shared=shared.read_trusted)
+    if not facts.get("scheduler", {}).get("supported"):
+        print(summary(facts, access))
+        return 1
+    used = facts.pop("shared", None)
+    saved = store.save(facts, access)
+    outcome = None
+    if used:
+        say = (
+            f"Used the module list from the shared folder ({used['files']} file(s)); "
+            "skipped the module listing."
+        )
+    else:
+        say = "No usable shared list, so the full check ran."
+        if not arguments.no_share:
+            outcome = shared.publish(facts, root=root)
+    if arguments.json:
+        print(
+            json.dumps(
+                {
+                    "cluster": facts,
+                    "access": access,
+                    "shared": outcome,
+                    "used": bool(used),
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 0
+    print(summary(facts, access, saved))
+    print()
+    print(say)
+    if outcome:
+        text = {
+            "published": f"Left the module list in {outcome.get('path')} for others.",
+            "current": f"Your file there is already up to date ({outcome.get('path')}).",
+            "missing": f"Not shared: {outcome.get('reason')}.",
+            "refused": f"Not shared: {outcome.get('reason')}.",
+            "nothing": f"Not shared: {outcome.get('reason')}.",
+        }[outcome["status"]]
+        print(text)
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog="ink cluster",
@@ -289,8 +364,21 @@ def main(argv=None) -> int:
         "--dry-run", action="store_true", help="list what it may run, without a model"
     )
     ask.add_argument("--json", action="store_true", help="print the result as JSON")
+    sync = commands.add_parser(
+        "sync",
+        help="reuse the module list others left in the shared folder, else check and share",
+    )
+    sync.add_argument(
+        "--dry-run", action="store_true", help="list what it reads and writes, and stop"
+    )
+    sync.add_argument(
+        "--no-share", action="store_true", help="never write to the shared folder"
+    )
+    sync.add_argument("--json", action="store_true", help="print the result as JSON")
     arguments = parser.parse_args(argv)
 
+    if arguments.command == "sync":
+        return _sync(arguments)
     if arguments.command == "interpret":
         return _interpret(arguments)
 

@@ -16,7 +16,6 @@ import tempfile
 from pathlib import Path
 
 from inkly.core.storage import private_directory, private_open
-from inkly.discovery import interpret
 
 
 SLUG = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
@@ -98,6 +97,10 @@ def load(slug: str | None = None, hostname: str | None = None):
         return None, None
     facts = _read(directory / f"{slug}.json")
     if facts is not None:
+        # Imported here: it needs Unix-only modules, and Desktop on Windows
+        # imports this file without ever reading a saved cluster check.
+        from inkly.discovery import interpret
+
         # Answers the person confirmed fill gaps the probe left; they apply only
         # to the cluster state they were checked against.
         facts = interpret.apply_answers(facts, load_interpretation(slug))

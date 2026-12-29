@@ -827,7 +827,7 @@ def test_a_program_answer_is_moved_to_the_site_s_default_build(monkeypatch):
     )
     result, _ = run(facts, model, monkeypatch)
     assert [item["value"] for item in result["accepted"]] == ["orca/6.0.1"]
-    assert "default build, not orca/5.0.4" in result["accepted"][0]["note"]
+    assert "defaults to, not orca/5.0.4" in result["accepted"][0]["note"]
 
 
 @pytest.mark.parametrize(
@@ -835,12 +835,14 @@ def test_a_program_answer_is_moved_to_the_site_s_default_build(monkeypatch):
     [
         ("a/1", ["a/1", "a/2", "b/1"], ["a/2"], "a/2"),
         ("a/2", ["a/1", "a/2", "b/1"], ["a/2"], "a/2"),
-        ("a/1", ["a/1", "a/2"], [], "a/1"),
+        ("a/1", ["a/1", "a/2"], [], "a/2"),
+        ("a/1", ["a/1", "a/10", "a/9"], [], "a/10"),
         ("a/x/1", ["a/x/1", "a/y/1"], ["a/x/1", "a/y/1"], "a/x/1"),
+        ("a/y/1", ["a/x/1", "a/y/1"], ["a/x/1", "a/y/1"], "a/y/1"),
         ("a/1", ["a/1", "b/2"], ["b/2"], "a/1"),
     ],
 )
-def test_site_default_uses_exactly_one_marked_default_else_keeps_the_answer(
+def test_site_default_follows_the_probe_s_choice_of_build(
     module, names, defaults, expected
 ):
     assert interpret.site_default(module, names, defaults) == expected

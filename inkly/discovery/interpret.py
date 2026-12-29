@@ -232,17 +232,22 @@ def _resolve_module(value, names, defaults):
 
 
 def site_default(module, names, defaults):
-    """The site's marked default among modules named like ``module``, else ``module``.
+    """The build of ``module``'s program that the probe would choose.
 
-    A program often has several builds. The probe uses the one the site marks as
-    its default, so a model's answer is moved to that one too, and only when
-    exactly one default is marked for that program.
+    A program often has several builds, and a model tends to name the first one
+    listed. The probe uses the build the site marks as default, or the highest
+    version when none is marked, so a program answer is moved to that one too.
+    A build the site itself marks as a default is kept.
     """
     family = [
         name for name in names if name.split("/", 1)[0] == module.split("/", 1)[0]
     ]
     marked = [name for name in family if name in defaults]
-    return marked[0] if len(marked) == 1 else module
+    if module in marked:
+        return module
+    if marked:
+        return marked[0]
+    return sorted(family, key=environment._natural)[-1] if family else module
 
 
 class _Session:
@@ -440,7 +445,7 @@ def check_proposal(
         if not ok:
             return reject(why)
         if module != module_answer:
-            why = f"the site's default build, not {module_answer}; {why}"
+            why = f"the build the site defaults to, not {module_answer}; {why}"
         return {**record, "ok": True, "note": why, "details": details}
 
     # gaussian_license_group

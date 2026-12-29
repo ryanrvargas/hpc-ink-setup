@@ -49,6 +49,22 @@ group and groups a partition is limited to). Both files are private to the perso
 Other users' names or jobs are never requested, so they can't appear in
 either file.
 
+### Optional: `ink cluster interpret`
+
+Only when a person runs it, and only if a language model is set up. The model
+never runs a command. Inkly runs, at the model's request and at most ten per
+run, only these read-only lookups:
+
+| Purpose | Command |
+|---|---|
+| Search the module list by one word (Lmod) | `bash -lc 'module -t spider <word>'` |
+| Search the module list by one word (Tcl modules) | `bash -lc 'module -t avail <word>'` |
+| Look at one module the cluster lists | `bash -lc 'module show <module>'` |
+
+The word may contain only letters, digits and `. _ + -`, and the module must
+already be on the cluster's list. The model is not given accounts, groups or
+job history. `ink cluster interpret --dry-run` prints this list.
+
 ## Answers in `ink` chat
 
 `ink` answers scheduler questions from `squeue`, `sinfo` and `sacct`. It shows

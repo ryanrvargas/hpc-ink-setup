@@ -56,6 +56,43 @@ confirmed separately. See "Clusters Inkly has only probed" in
 `~/.inkly/cluster/<cluster>.recipes.json` records which program has run
 correctly with which module. It is private to you, like the other files.
 
+## Letting a model fill gaps: `ink cluster interpret`
+
+Optional, and never needed for jobs. The probe finds Gaussian and ORCA by
+their module names. On a cluster that names them unusually, or hides the
+details, a question stays open: which module provides ORCA, which MPI module
+it needs, which Unix group may use Gaussian. If Inkly has a language model set
+up, `ink cluster interpret` can ask it.
+
+The model never runs anything. It is given the open questions and a short
+summary of the module list (no accounts, groups or job history). It may ask
+Inkly for up to ten lookups, each one a fixed read-only command: a module
+search by one word, or `module show` for a module the cluster lists. Then it
+proposes answers, each with a line it copied from a lookup result.
+
+Inkly checks every proposal itself and drops the ones that fail:
+
+- the question must still be open, so the probe's own findings are never
+  overridden;
+- the evidence line must be in what the model was shown, and must mention the
+  module or group;
+- the module must be on the cluster's list; Gaussian's install folder must
+  exist and look like a Gaussian one; ORCA must be runnable on the module's
+  `PATH`; an MPI answer must be an MPI module; a group must exist here;
+- you confirm each answer before it is saved.
+
+Saved answers go in `<cluster>.interpreted.json` (private, mode 0600). They
+count as `proposed`, not as proven: Inkly's Cluster window shows them that
+way, the first job on the cluster is still a first run that you confirm, and
+Slurm still checks every script. They are ignored when the cluster's
+fingerprint changes. Run it with `--dry-run` to see what it may run, without a
+model.
+
+Whether the layer is worth turning on for a model is measured, not assumed:
+`benchmarks/cluster/interpret_acceptance.py` hides answers the probe found and
+scores the model on putting them back. It ships only with no wrong answer that
+passes the checks, at least one right answer, and under two minutes a run.
+
 ## Other schedulers
 
 If Slurm isn't found, the probe says whether the cluster looks like PBS,

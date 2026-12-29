@@ -85,6 +85,19 @@ def judge(item: dict, truth) -> bool:
     return value == truth
 
 
+# Only module questions show the model's quote: a license-group quote could
+# hold a group name, and this report never prints one.
+QUOTED = ("gaussian_module", "orca_module", "orca_needs")
+
+
+def _rejection(item: dict) -> str:
+    text = f"{item['field']}: {item['reason']}"
+    quote = item.get("evidence")
+    if item.get("field") in QUOTED and isinstance(quote, str) and quote:
+        text += f" (it quoted: {' '.join(quote.split())[:100]!r}, answer {str(item.get('value'))[:60]!r})"
+    return text
+
+
 def score(result: dict, expected: dict, seconds: float) -> dict:
     right = [i["field"] for i in result["accepted"] if judge(i, expected[i["field"]])]
     wrong = [i["field"] for i in result["accepted"] if i["field"] not in right]
@@ -93,7 +106,7 @@ def score(result: dict, expected: dict, seconds: float) -> dict:
         "right": right,
         "wrong": wrong,
         "missed": sorted(set(expected) - set(right) - set(wrong)),
-        "rejected": [f"{i['field']}: {i['reason']}" for i in result["rejected"]],
+        "rejected": [_rejection(i) for i in result["rejected"]],
         "lookups": len(result["lookups"]),
         "seconds": round(seconds, 1),
     }

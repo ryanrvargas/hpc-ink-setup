@@ -98,10 +98,30 @@ def _rejection(item: dict) -> str:
     return text
 
 
+def why_wrong(item: dict, expected: dict) -> str:
+    """Why an accepted answer was judged wrong. Never names a group."""
+    field, value = item["field"], item["value"]
+    if field not in expected:
+        return f"{field}: not an answer the probe had ({value!r})"
+    truth = expected[field]
+    if field in ("gaussian_module", "orca_module"):
+        if value not in truth["modules"]:
+            return f"{field}: {value!r} is not one of the probe's modules"
+        return f"{field}: {value!r} has a different license group than the probe's"
+    return f"{field}: differs from the probe's answer"
+
+
 def score(result: dict, expected: dict, seconds: float) -> dict:
-    right = [i["field"] for i in result["accepted"] if judge(i, expected[i["field"]])]
+    right = [
+        i["field"]
+        for i in result["accepted"]
+        if i["field"] in expected and judge(i, expected[i["field"]])
+    ]
     wrong = [i["field"] for i in result["accepted"] if i["field"] not in right]
     return {
+        "wrong_why": [
+            why_wrong(i, expected) for i in result["accepted"] if i["field"] in wrong
+        ],
         "status": result["status"],
         "right": right,
         "wrong": wrong,
@@ -192,6 +212,8 @@ def main(argv=None) -> int:
                 f"wrong {len(run['wrong'])}, missed {len(run['missed'])}, "
                 f"{run['lookups']} lookups, {run['seconds']} s"
             )
+            for line in run["wrong_why"]:
+                print(f"    WRONG {line}")
             for line in run["rejected"]:
                 print(f"    rejected {line}")
     final = verdict(report)

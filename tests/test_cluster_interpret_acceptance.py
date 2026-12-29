@@ -149,3 +149,36 @@ def test_judging_compares_with_what_the_probe_found(monkeypatch):
     assert acceptance.judge({"field": "orca_needs", "value": "a"}, ["a", "b"])
     assert not acceptance.judge({"field": "orca_needs", "value": "c"}, ["a", "b"])
     assert acceptance.judge({"field": "gaussian_license_group", "value": "g"}, "g")
+
+
+def test_an_answer_the_probe_never_had_is_scored_wrong_not_a_crash():
+    """A model that accepts a program the cluster lacks is wrong, and says so."""
+    accepted = [
+        {"field": "orca_module", "value": "orca/9.9", "details": {}},
+    ]
+    result = {
+        "status": "ok",
+        "accepted": accepted,
+        "rejected": [],
+        "lookups": [],
+    }
+    scored = acceptance.score(result, {"gaussian_module": {"modules": []}}, 1.0)
+    assert scored["right"] == [] and scored["wrong"] == ["orca_module"]
+    assert scored["missed"] == ["gaussian_module"]
+    assert "not an answer the probe had" in scored["wrong_why"][0]
+
+
+def test_a_wrong_module_is_explained_without_naming_a_group():
+    expected = {
+        "gaussian_module": {"modules": ["gaussian/g16.C02"], "license_group": "secret"}
+    }
+    other = {"field": "gaussian_module", "value": "gaussian/g99", "details": {}}
+    assert "not one of the probe's modules" in acceptance.why_wrong(other, expected)
+    same = {
+        "field": "gaussian_module",
+        "value": "gaussian/g16.C02",
+        "details": {"install": {"license_group": "other"}},
+    }
+    text = acceptance.why_wrong(same, expected)
+    assert "different license group" in text and "secret" not in text
+    assert "other" not in text.replace("different", "")

@@ -49,6 +49,41 @@ group and groups a partition is limited to). Both files are private to the perso
 Other users' names or jobs are never requested, so they can't appear in
 either file.
 
+### Optional: `ink cluster interpret`
+
+Only when a person runs it, and only if a language model is set up. The model
+never runs a command. Inkly runs, at the model's request and at most ten per
+run, only these read-only lookups:
+
+| Purpose | Command |
+|---|---|
+| Search the module list by one word (Lmod) | `bash -lc 'module -t spider <word>'` |
+| Search the module list by one word (Tcl modules) | `bash -lc 'module -t avail <word>'` |
+| Look at one module the cluster lists | `bash -lc 'module show <module>'` |
+
+The word may contain only letters, digits and `. _ + -`, and the module must
+already be on the cluster's list. The model is not given accounts, groups or
+job history. `ink cluster interpret --dry-run` prints this list.
+
+### Optional: `ink cluster sync` and the shared folder
+
+Only when a person runs it. It runs the same read-only probe commands (the
+table above, with the module listing skipped when a matching shared list is
+found). It also reads and writes files in one place, `/scratch/inkly-public/<cluster>/`
+(or the folder set in `INKLY_SHARED_CLUSTER_ROOT`):
+
+| Action | What |
+|---|---|
+| Read | the newest 20 regular files named `u-<12 hex>.json`, never through a link, at most 1 MiB each |
+| Create, if missing | the folder `/scratch/inkly-public` and `<cluster>/` inside it, mode 1777 (open, sticky, like `/tmp`) |
+| Write | one small file per person, `u-<12 hex>.json` (a hash of the numeric user ID), mode 0644, replaced only by its owner |
+
+A file holds the cluster name, fingerprint, Slurm version, module system and
+search path, and module names. It holds no accounts, QOS, groups, job history,
+user names or home paths. The owner and time of each file are visible to anyone
+who lists the folder. `ink cluster sync --dry-run` prints this, and
+`--no-share` never writes.
+
 ## Answers in `ink` chat
 
 `ink` answers scheduler questions from `squeue`, `sinfo` and `sacct`. It shows

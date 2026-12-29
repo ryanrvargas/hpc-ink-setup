@@ -24,7 +24,10 @@ pytestmark = pytest.mark.skipif(os.name != "posix", reason="HPC side is Linux-on
 CLUSTERS = Path(__file__).resolve().parent / "fixtures/clusters"
 
 
-def load_cluster(name, monkeypatch):
+_REAL_PROBE = probe_module.probe
+
+
+def load_cluster(name, monkeypatch, shared=None):
     """Probe a made-up cluster; return (facts, access, calls)."""
     folder = CLUSTERS / name
     meta = json.loads((folder / "meta.json").read_text())
@@ -70,9 +73,10 @@ def load_cluster(name, monkeypatch):
         isdir=lambda path: path in meta["dirs"],
         access=lambda path, mode: path in meta["writable"],
     )
-    facts, access = probe_module.probe(
+    facts, access = _REAL_PROBE(
         run_query,
         run_shell,
+        shared=shared,
         identity=(meta["user"], meta["home"]),
         hostname=meta["hostname"],
         environ=meta["environ"],

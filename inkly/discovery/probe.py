@@ -75,7 +75,11 @@ def dry_run_commands() -> list[str]:
     shown = [
         slurm_readonly.build_command(name)[1] for name in SLURM_QUERIES + ACCESS_QUERIES
     ]
-    shown += list(environment.SHOWN.values())
+    shown += [
+        command
+        for name, command in environment.SHOWN.items()
+        if name not in environment.INTERPRETER_SCRIPTS
+    ]
     return shown
 
 
@@ -204,8 +208,15 @@ def probe(
     groups=None,
     storage=environment.storage,
     now=_now,
+    shared=None,
 ) -> tuple[dict, dict]:
-    """Run every read-only check and return (cluster facts, your access)."""
+    """Run every read-only check and return (cluster facts, your access).
+
+    ``shared`` is an optional function ``(cluster, fingerprint)`` that returns
+    a trusted shared module list (see ``inkly.discovery.shared``). When it
+    matches, the slow module listing is skipped; everything else, including
+    each program's install folder and license group, is still checked here.
+    """
     user, home = identity or _identity()
     hostname = hostname or socket.getfqdn()
     unavailable, commands = [], []
@@ -257,7 +268,24 @@ def probe(
     types = parsers.node_types(query("node_types") or "")
     partitions = _merge_partitions(rules, resources_text, types)
 
-    modules = environment.discover_modules(run_shell)
+    module_info = environment.module_environment(run_shell)
+    fingerprint_value = fingerprint(
+        version, partitions, module_info.get("modulepath", []), home
+    )
+    reused = None
+    if shared is not None and module_info["system"]:
+        found = shared(cluster, fingerprint_value)
+        if found and found.get("status") == "match":
+            reused = found
+    if reused:
+        modules = {
+            **reused["modules"],
+            "modulepath": module_info["modulepath"],
+            "listed_with": "shared",
+            "commands": list(module_info["commands"]),
+        }
+    else:
+        modules = environment.discover_modules(run_shell, module_info)
     commands += modules.pop("commands")
     if modules["system"] is None:
         unavailable.append({"check": "modules", "reason": "no module system was found"})
@@ -268,6 +296,22 @@ def probe(
         shown = environment.inspect_module(programs[program]["default"], run_shell)
         commands.append(shown["command"])
         if not shown["ok"]:
+            if reused:
+                # A shared list that names a module this cluster cannot show is
+                # not trusted: start over with a full check of your own.
+                return probe(
+                    run_query,
+                    run_shell,
+                    identity=identity,
+                    hostname=hostname,
+                    environ=environ,
+                    which=which,
+                    stat=stat,
+                    groups=groups,
+                    storage=storage,
+                    now=now,
+                    shared=None,
+                )
             unavailable.append(
                 {"check": f"module show ({program})", "reason": "module show failed"}
             )
@@ -290,9 +334,7 @@ def probe(
         "schema_version": SCHEMA_VERSION,
         "cluster": cluster,
         "probed_at": checked_at,
-        "fingerprint": fingerprint(
-            version, partitions, modules.get("modulepath", []), home
-        ),
+        "fingerprint": fingerprint_value,
         "scheduler": {
             "type": "slurm",
             "version": version,
@@ -322,6 +364,8 @@ def probe(
         "unavailable": unavailable,
         "commands": commands,
     }
+    if reused:
+        facts["shared"] = {"used": True, "files": reused.get("files", 1)}
 
     # Your access: never shared.
     report["unavailable"] = access_unavailable = []

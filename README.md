@@ -130,7 +130,11 @@ use there:
 - the module system, and the Gaussian and ORCA modules.
 
 It only reads. It saves the result privately in `~/.inkly/cluster/`, and
-reports anything the site doesn't let it see. See
+reports anything the site doesn't let it see. Where a language model is set
+up, `ink cluster interpret` can optionally fill gaps in the module findings;
+Inkly checks every answer and you confirm each one. `ink cluster sync` can
+reuse the module list another person left in a shared folder, and leave yours
+(module names only, no accounts or groups) for the next person. See
 [Cluster discovery](docs/CLUSTER_DISCOVERY.md). For administrators,
 [What Inkly runs on your cluster](docs/WHAT-INKLY-RUNS.md) lists every
 command.

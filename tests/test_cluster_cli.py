@@ -144,3 +144,89 @@ def test_ink_routes_cluster_without_loading_the_model(monkeypatch, capsys):
     monkeypatch.setattr(ink_core.sys, "argv", ["ink", "cluster", "probe", "--dry-run"])
     assert ink_core.main() == 0
     assert "sinfo --version" in capsys.readouterr().out
+
+
+# --- ink cluster sync -----------------------------------------------------------
+
+
+def run_sync(monkeypatch, tmp_path, cluster="riverbend", arguments=()):
+    """Run ``ink cluster sync`` against a made-up cluster and a temporary share."""
+    from inkly.discovery import shared
+
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv(shared.ROOT_VARIABLE, str(tmp_path / "public"))
+    calls = []
+
+    def fake_probe(*, shared=None, **_ignored):
+        facts, access, seen = load_cluster(cluster, monkeypatch, shared=shared)
+        calls.append(seen)
+        return facts, access
+
+    monkeypatch.setattr(probe_module, "probe", fake_probe)
+    return cli.main(["sync", *arguments]), calls
+
+
+def test_sync_runs_a_full_check_then_shares_the_module_list(
+    monkeypatch, tmp_path, capsys
+):
+    assert run_sync(monkeypatch, tmp_path)[0] == 0
+    output = capsys.readouterr().out
+    assert "No usable shared list" in output
+    assert "Left the module list in" in output
+    written = list((tmp_path / "public/riverbend").glob("u-*.json"))
+    assert len(written) == 1
+    text = written[0].read_text()
+    for private in ("gpu-users", "chem-lab", "gpuqos"):
+        assert private not in text
+    assert (tmp_path / "home/.inkly/cluster/riverbend.json").exists()
+
+
+def test_sync_reuses_the_list_next_time_and_saves_no_trace_of_it(
+    monkeypatch, tmp_path, capsys
+):
+    run_sync(monkeypatch, tmp_path)
+    capsys.readouterr()
+    code, calls = run_sync(monkeypatch, tmp_path)
+    assert code == 0
+    assert "Used the module list from the shared folder" in capsys.readouterr().out
+    assert not [c for c in calls[0] if c[:2] == ["bash", "lmod_spider_json"]]
+    saved = json.loads((tmp_path / "home/.inkly/cluster/riverbend.json").read_text())
+    assert "shared" not in saved
+
+
+def test_sync_no_share_writes_nothing(monkeypatch, tmp_path, capsys):
+    assert run_sync(monkeypatch, tmp_path, arguments=["--no-share"])[0] == 0
+    assert not (tmp_path / "public").exists()
+    assert "Left the module list" not in capsys.readouterr().out
+
+
+def test_sync_says_why_when_it_cannot_share(monkeypatch, tmp_path, capsys):
+    root = tmp_path / "public"
+    root.mkdir()
+    root.chmod(0o777)
+    assert run_sync(monkeypatch, tmp_path)[0] == 0
+    assert "Not shared:" in capsys.readouterr().out
+    assert not (root / "riverbend").exists()
+
+
+def test_sync_dry_run_lists_what_it_reads_and_writes(monkeypatch, tmp_path, capsys):
+    from inkly.discovery import shared
+
+    monkeypatch.setenv(shared.ROOT_VARIABLE, str(tmp_path / "public"))
+    monkeypatch.setattr(
+        probe_module, "probe", lambda *a, **k: pytest.fail("probe must not run")
+    )
+    assert cli.main(["sync", "--dry-run"]) == 0
+    output = capsys.readouterr().out
+    assert "module -t avail" in output
+    assert str(tmp_path / "public") in output
+    assert "no accounts, qos, groups" in output.lower()
+    assert not (tmp_path / "public").exists()
+
+
+def test_sync_json_reports_what_happened(monkeypatch, tmp_path, capsys):
+    assert run_sync(monkeypatch, tmp_path, arguments=["--json"])[0] == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["used"] is False
+    assert data["shared"]["status"] == "published"
+    assert "shared" not in data["cluster"]

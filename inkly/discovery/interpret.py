@@ -231,6 +231,20 @@ def _resolve_module(value, names, defaults):
     return marked[0] if marked else sorted(versions, key=environment._natural)[-1]
 
 
+def site_default(module, names, defaults):
+    """The site's marked default among modules named like ``module``, else ``module``.
+
+    A program often has several builds. The probe uses the one the site marks as
+    its default, so a model's answer is moved to that one too, and only when
+    exactly one default is marked for that program.
+    """
+    family = [
+        name for name in names if name.split("/", 1)[0] == module.split("/", 1)[0]
+    ]
+    marked = [name for name in family if name in defaults]
+    return marked[0] if len(marked) == 1 else module
+
+
 class _Session:
     """Runs the fixed lookups for one interpretation and remembers what was shown."""
 
@@ -407,6 +421,8 @@ def check_proposal(
 
     if field in MODULE_FIELDS:
         module = module_answer
+        if field in PROGRAM_OF:
+            module = site_default(module, names, defaults)
         record["value"] = module
         if field == "orca_needs":
             mpi = environment.find_programs(names, defaults).get("openmpi")
@@ -423,6 +439,8 @@ def check_proposal(
         )
         if not ok:
             return reject(why)
+        if module != module_answer:
+            why = f"the site's default build, not {module_answer}; {why}"
         return {**record, "ok": True, "note": why, "details": details}
 
     # gaussian_license_group

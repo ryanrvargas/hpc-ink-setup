@@ -805,3 +805,42 @@ def test_the_tcl_search_is_used_on_clusters_without_lmod(monkeypatch):
     model = Model({"lookup": [{"kind": "search", "word": "orca"}]}, {"proposals": []})
     interpret.run(facts, model, run_shell=run_shell, **CHECKS)
     assert calls == ["module_search_tcl"]
+
+
+# --- The site's default build ---------------------------------------------------
+
+
+def test_a_program_answer_is_moved_to_the_site_s_default_build(monkeypatch):
+    """The model names an older build; Inkly uses the one the site marks default."""
+    facts, _ = facts_without(monkeypatch, "orca")
+    model = Model(
+        {"lookup": [{"kind": "search", "word": "orca"}]},
+        {
+            "proposals": [
+                {
+                    "field": "orca_module",
+                    "value": "orca/5.0.4",
+                    "evidence": "orca/5.0.4",
+                }
+            ]
+        },
+    )
+    result, _ = run(facts, model, monkeypatch)
+    assert [item["value"] for item in result["accepted"]] == ["orca/6.0.1"]
+    assert "default build, not orca/5.0.4" in result["accepted"][0]["note"]
+
+
+@pytest.mark.parametrize(
+    "module,names,defaults,expected",
+    [
+        ("a/1", ["a/1", "a/2", "b/1"], ["a/2"], "a/2"),
+        ("a/2", ["a/1", "a/2", "b/1"], ["a/2"], "a/2"),
+        ("a/1", ["a/1", "a/2"], [], "a/1"),
+        ("a/x/1", ["a/x/1", "a/y/1"], ["a/x/1", "a/y/1"], "a/x/1"),
+        ("a/1", ["a/1", "b/2"], ["b/2"], "a/1"),
+    ],
+)
+def test_site_default_uses_exactly_one_marked_default_else_keeps_the_answer(
+    module, names, defaults, expected
+):
+    assert interpret.site_default(module, names, defaults) == expected

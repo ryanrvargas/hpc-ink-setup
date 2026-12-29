@@ -78,7 +78,8 @@ Inkly checks every proposal itself and drops the ones that fail:
   the group; a module answer needs the module to have appeared in a lookup
   result (Inkly shows the line that names it, in place of the model's own quote
   when that is not the module's line);
-- the module must be on the cluster's list; Gaussian's install folder must
+- the module must be on the cluster's list, and a Gaussian or ORCA answer is moved to the
+  build the site marks as the default for that program (as the probe does); Gaussian's install folder must
   exist and look like a Gaussian one; ORCA must be runnable on the module's
   `PATH`; an MPI answer must be an MPI module; a group must exist here;
 - you confirm each answer before it is saved.

@@ -49,6 +49,8 @@ def _build_query(argv: list[str]) -> str:
 
 def _response_was_streamed(runtime: InklyRuntime, response: str) -> bool:
     """Return whether the response was already streamed by the model backend."""
+    if getattr(runtime, "answered_without_model", False):
+        return False
     return response != runtime.CLUSTER_SCOPE_WITHHELD_RESPONSE
 
 

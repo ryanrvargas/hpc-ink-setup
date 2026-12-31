@@ -230,7 +230,8 @@ def job_details_text(details):
     if state in {"FAILED", "TIMEOUT", "OUT_OF_MEMORY"}:
         lines += [
             "",
-            "Gaussian error line: "
+            ("ORCA" if details.get("program") == "orca" else "Gaussian")
+            + " error line: "
             + (details.get("gaussian_error") or "Not found in the available excerpt."),
         ]
         for log in details.get("logs", ()):
@@ -249,7 +250,7 @@ def job_details_text(details):
         lines += [
             "",
             "Excerpts may contain research data. They are shown here only, not saved to Activity or diagnostics.",
-            "A Gaussian error line may not explain a scheduler timeout or memory kill. No job was retried.",
+            "A program's error line may not explain a scheduler timeout or memory kill. No job was retried.",
         ]
     return "\n".join(lines)
 
@@ -261,7 +262,7 @@ MAX_SCRIPT = 64 * 1024
 SCRIPT_WARNING = (
     "You can change any line of this job script, or replace it with your own.\n\n"
     "Inkly's own lines check that the job runs the input you prepared, start "
-    "Gaussian on the CPUs Slurm gives the job, and write {log}, the file that "
+    "the program on the CPUs Slurm gives the job, and write {log}, the file that "
     "Check & return results brings back. If you change them, the job may fail "
     "or its results may not come back to this computer.\n\n"
     "Before saving, the HPC asks Slurm whether it would accept the script "

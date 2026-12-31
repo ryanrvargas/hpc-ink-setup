@@ -6,7 +6,7 @@ import importlib.util
 import io
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import queue
 import subprocess
 import sys
@@ -460,3 +460,28 @@ def test_chosen_resources_are_only_explicit_overrides():
     assert picker.chosen_resources(
         {**exported, "memory_source": "explicit Slurm override"}
     ) == {"memory_mib": 8192}
+
+
+@pytest.mark.parametrize(
+    ("recorded", "present", "gone"),
+    [
+        (r"D:\\gjf\\returned", set(), True),
+        (r"D:\\gjf\\returned", {"D:\\"}, False),  # Another drive is D: now or still.
+        (r"E:\\gjf\\returned", set(), False),  # Same letter as the input.
+        (r"D:\\elsewhere", set(), False),  # A folder the person chose.
+    ],
+)
+def test_results_follow_a_usb_drive_to_its_new_letter(recorded, present, gone):
+    here = PureWindowsPath("E:\\gjf\\sample.gjf")
+
+    result = picker.drive_is_gone(PureWindowsPath(recorded), here, present.__contains__)
+
+    assert result is gone
+
+
+def test_the_recorded_results_folder_is_kept(tmp_path):
+    chosen = tmp_path / "chosen"
+    source = tmp_path / "sample.gjf"
+
+    assert picker.output_folder(source, {"output": str(chosen)}) == chosen.resolve()
+    assert picker.output_folder(source, None) == (tmp_path / "returned").resolve()

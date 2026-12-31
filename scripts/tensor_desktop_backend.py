@@ -47,6 +47,8 @@ class DesktopController:
         self.stack = None
         self.session = None
         self.target = None
+        # Whether this connection's HPC copy answers for many jobs at once.
+        self.batches = None
         self.items = []
         self.review_id = None
         self.journal = journal if journal is not None else DesktopJournal()
@@ -153,6 +155,7 @@ class DesktopController:
             self.session = self.stack.enter_context(bridge.Session(connection, ssh))
             self.session.diagnostics = self.journal
             self.target = target
+            self.batches = None  # Asked once per connection, when first needed.
         except Exception:
             self.audit("desktop_connection", {"status": "failed"})
             self.close()
@@ -434,6 +437,7 @@ class DesktopController:
             # Desktop already uses this launcher: keep the signed-in session.
             session.diagnostics = self.journal
             self.stack, self.session = stack, session
+            self.batches = None
             self.target = tuple(
                 connection.get(key) for key in ("host", "ink_path", "auth")
             )
@@ -469,7 +473,7 @@ class DesktopController:
         settings = picker.validate_settings(dict(settings))
         paths = picker.selections(paths)
         if not paths:
-            raise ValueError("Add at least one Gaussian input file first.")
+            raise ValueError("Add at least one input file first.")
         self.audit("desktop_preview", {"count": len(paths)})
         self.items = picker.plan(paths, settings, "preview")
         connection = self.items[0]["receipt"] or settings
@@ -597,7 +601,7 @@ class DesktopController:
                     "Prepared settings changed after review. Preview again before submitting."
                 )
             if response["submission"] == "PREPARED":
-                output = item["output"] / item["path"].with_suffix(".log").name
+                output = item["output"] / picker.result_name(item["path"])
                 if output.exists():
                     raise ValueError(
                         f"A result already exists and will not be overwritten: {output}"
@@ -627,7 +631,7 @@ class DesktopController:
         ):
             # Checked before the approval is used, so the person can confirm again.
             raise ValueError(
-                "The first Gaussian job on a probed cluster needs its own "
+                "The first job of a program on a probed cluster needs its own "
                 "confirmation. Choose Submit prepared jobs again and confirm it."
             )
         self.review_id = None  # Approval is consumed even if an SSH response is lost.
@@ -787,6 +791,36 @@ class DesktopController:
                 "check_submissions",
             }
 
+    # Fewer watched jobs than this are asked about one at a time.
+    BATCH_FROM = 10
+    BATCH_SIZE = 500
+
+    def batch_statuses(self, items):
+        """States for a long watch list in a few requests, by bundle.
+
+        Empty for short lists and for older HPC copies. A job missing from the
+        reply is asked about on its own, so nothing is guessed here.
+        """
+        if len(items) < self.BATCH_FROM:
+            return {}
+        if self.batches is None:
+            self.batches = self.endpoint_supports("statuses", items[0]["receipt"])
+        if not self.batches:
+            return {}
+        known = {}
+        for start in range(0, len(items), self.BATCH_SIZE):
+            self.check_stop()
+            group = items[start : start + self.BATCH_SIZE]
+            response = self.session.exchange(
+                {
+                    "action": "statuses",
+                    "bundles": [item["receipt"]["bundle"] for item in group],
+                },
+                receipt=group[0]["receipt"],
+            )
+            known.update(response["statuses"])
+        return known
+
     def monitor(self):
         if not self.items or not self.items[0].get("receipt"):
             raise ValueError("Preview the files first to load their saved handoffs.")
@@ -799,14 +833,18 @@ class DesktopController:
                 {key: connection.get(key) for key in ("host", "ink_path", "auth")},
             )
         pending = list(self.items)
+        unsaved = {}
         while not self.paused.is_set():
             if self.handle_requests():
                 pending = list(self.items)  # A preview or submit changed the list.
+            known = self.batch_statuses(pending)
             for item in list(pending):
                 if self.paused.is_set():
                     break
                 self.check_stop()
-                response = self.session.exchange(
+                response = known.get(
+                    item["receipt"]["bundle"]
+                ) or self.session.exchange(
                     {"action": "status"}, receipt=item["receipt"]
                 )
                 item["response"].update(response)
@@ -815,11 +853,20 @@ class DesktopController:
                 if state == "PREPARED":
                     pending.remove(item)  # Monitoring can never submit.
                 elif state == "COMPLETED" and response.get("exit_code") == "0:0":
-                    path = picker.collect(
-                        self.session,
-                        item,
-                        report=lambda value: self.emit("message", value),
-                    )
+                    try:
+                        path = picker.collect(
+                            self.session,
+                            item,
+                            report=lambda value: self.emit("message", value),
+                        )
+                    except (picker.SaveProblem, bridge.RemoteRefusal) as error:
+                        # Only this result is affected: say why and go on with
+                        # the others. A lost connection still ends the watch.
+                        self.emit("message", f"{item['path'].name}: {error}")
+                        unsaved[str(item["path"])] = item["path"].name
+                        pending.remove(item)
+                        continue
+                    unsaved.pop(str(item["path"]), None)
                     self.audit("desktop_retrieval", self.job_metadata(item["response"]))
                     self.row(item, state="RETURNED", output=path)
                     pending.remove(item)
@@ -851,6 +898,17 @@ class DesktopController:
             if self.paused.is_set():
                 break
             if not pending and self.requests.empty():
+                if unsaved:
+                    names = list(unsaved.values())
+                    shown = ", ".join(names[:5])
+                    if len(names) > 5:
+                        shown += f" and {len(names) - 5} more"
+                    self.emit(
+                        "notice",
+                        f"{len(names)} finished job(s) did not come back: {shown}. "
+                        "Activity says why for each. Nothing was deleted on the HPC; "
+                        "fix the problem, then choose Check & return results again.",
+                    )
                 self.emit(
                     "message",
                     "Check complete. Open verified returned logs in TENSOR's Analysis & 3D view. Prepared jobs remain unsubmitted.",
@@ -1250,7 +1308,7 @@ class DesktopController:
                     f"{item['path'].name} is {state}, so it was not prepared again. "
                     + advice
                 )
-            output = item["output"] / item["path"].with_suffix(".log").name
+            output = item["output"] / picker.result_name(item["path"])
             if output.exists():
                 raise ValueError(
                     f"A returned log already exists and will not be overwritten: {output}"

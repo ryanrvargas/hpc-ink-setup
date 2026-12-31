@@ -1432,6 +1432,117 @@ def test_watch_reports_an_ended_job_and_keeps_watching_the_others(workflow):
     assert actions(w).count("fetch") == 1 and "submit" not in actions(w)
 
 
+def test_one_result_that_cannot_be_saved_does_not_stop_the_others(
+    workflow, monkeypatch
+):
+    w = workflow
+    w.controller.preview(w.paths, SETTINGS)
+    for number, path in enumerate(w.paths):
+        recorded_job(w, path, "RUNNING", str(number + 1))
+    save = backend.bridge.retrieve
+
+    def retrieve(result, output):
+        if result["name"] == "sample_1.log":
+            raise OSError(28, "No space left on device")
+        return save(result, output)
+
+    monkeypatch.setattr(backend.bridge, "retrieve", retrieve)
+    w.controller.monitor()
+
+    assert rows_for(w, w.paths[0])[-1]["state"] == "COMPLETED"
+    assert rows_for(w, w.paths[1])[-1]["state"] == "RETURNED"
+    why = [text for text in messages(w) if "No space left on device" in text]
+    assert len(why) == 1 and "sample_1.log" in why[0]
+    assert notices(w)[-1].startswith("1 finished job(s) did not come back")
+
+    # The connection is still open, and the same job can be collected later.
+    monkeypatch.setattr(backend.bridge, "retrieve", save)
+    before = len(notices(w))
+    w.controller.monitor()
+    assert rows_for(w, w.paths[0])[-1]["state"] == "RETURNED"
+    assert len(notices(w)) == before and len(w.connections) == 1
+
+
+def test_a_result_the_hpc_refuses_does_not_stop_the_others(workflow):
+    w = workflow
+    w.controller.preview(w.paths, SETTINGS)
+    for number, path in enumerate(w.paths):
+        recorded_job(w, path, "RUNNING", str(number + 1))
+    exchange = w.controller.session.exchange
+    refused = json.loads(w.paths[0].with_suffix(".gjf.inkly.json").read_text())
+
+    def refuse(request, *, receipt):
+        if request["action"] == "fetch" and receipt["bundle"] == refused["bundle"]:
+            raise backend.bridge.RemoteRefusal("Gaussian output is incomplete")
+        return exchange(request, receipt=receipt)
+
+    w.controller.session.exchange = refuse
+    w.controller.monitor()
+
+    assert rows_for(w, w.paths[1])[-1]["state"] == "RETURNED"
+    assert any("output is incomplete" in text for text in messages(w))
+
+
+def test_a_connection_lost_while_saving_still_ends_the_watch(workflow):
+    w = workflow
+    w.controller.preview(w.paths, SETTINGS)
+    recorded_job(w, w.paths[0], "RUNNING", "1")
+    exchange = w.controller.session.exchange
+
+    def lose(request, *, receipt):
+        if request["action"] == "fetch":
+            raise ValueError(backend.bridge.LOST_CONNECTION)
+        return exchange(request, receipt=receipt)
+
+    w.controller.session.exchange = lose
+    with pytest.raises(ValueError, match="Lost the connection"):
+        w.controller.monitor()
+
+
+@pytest.mark.parametrize("supported", [True, False])
+def test_a_long_watch_list_asks_for_all_states_at_once(workflow, supported):
+    w = workflow
+    folder = w.paths[0].parent
+    paths = []
+    for number in range(12):
+        path = folder / f"batch_{number}.gjf"
+        path.write_bytes(w.paths[0].read_bytes())
+        paths.append(path)
+    w.controller.preview(paths, SETTINGS)
+    for number, path in enumerate(paths):
+        recorded_job(w, path, "RUNNING", str(number + 1))
+    if supported:
+        w.endpoint["capabilities"].append("statuses")
+    exchange = w.controller.session.exchange
+    asked = []
+
+    def many(request, *, receipt):
+        if request["action"] != "statuses":
+            return exchange(request, receipt=receipt)
+        asked.append(request["bundles"])
+        # One job is left out of the reply: it is asked about on its own.
+        return {
+            "bundle": receipt["bundle"],
+            "statuses": {
+                bundle: {
+                    "job_id": w.records[bundle]["job_id"],
+                    "submission": "SUBMITTED",
+                    "state": "COMPLETED",
+                    "exit_code": "0:0",
+                }
+                for bundle in request["bundles"][1:]
+            },
+        }
+
+    w.controller.session.exchange = many
+    before = actions(w).count("status")
+    w.controller.monitor()
+
+    assert [len(bundles) for bundles in asked] == ([12] if supported else [])
+    assert actions(w).count("status") - before == (1 if supported else 12)
+    assert all(rows_for(w, path)[-1]["state"] == "RETURNED" for path in paths)
+
+
 def test_watch_still_stops_for_a_job_that_may_or_may_not_have_run(workflow):
     w = workflow
     w.controller.preview(w.paths, SETTINGS)
@@ -4588,7 +4699,7 @@ def test_a_first_run_is_not_submitted_without_its_own_confirmation(workflow):
     mark_first_run(w, w.paths[0])
     sent = submit_requests(w)
     review_id = w.controller.review_id
-    with pytest.raises(ValueError, match="first Gaussian job on a probed cluster"):
+    with pytest.raises(ValueError, match="first job of a program on a probed cluster"):
         w.controller.submit(review_id, True)
     assert sent == [] and w.controller.review_id == review_id  # Approval not used.
     w.controller.submit(review_id, True, True)
@@ -4764,7 +4875,9 @@ def test_native_window_shows_the_cluster_and_asks_before_checking_again(
         assert "Cuttlefish" not in app.subtitle.cget("text")
         app.events.put(("cluster", dict(CLUSTER_REPORT)))
         app.drain()
-        assert app.subtitle.cget("text") == "Gaussian calculations on riverbend"
+        assert (
+            app.subtitle.cget("text") == "Gaussian and ORCA calculations on riverbend"
+        )
         windows = [c for c in root.winfo_children() if isinstance(c, tk.Toplevel)]
         assert len(windows) == 1 and windows[0].title() == "Cluster"
         scheduled, questions = [], []
@@ -4840,3 +4953,60 @@ def test_native_window_saves_a_test_calculation_and_adds_it(
         assert target.read_bytes() == before
     finally:
         app.close()
+
+
+ORCA_INPUT = b"! HF STO-3G\n%maxcore 500\n* xyz 0 1\nHe 0 0 0\n*\n"
+
+
+def test_an_orca_input_returns_its_out_file(workflow):
+    w = workflow
+    path = w.paths[0].with_name("helium.inp")
+    path.write_bytes(ORCA_INPUT)
+    w.endpoint["capabilities"].append("orca")
+    w.controller.preview([path], SETTINGS)
+    w.records[w.controller.items[0]["receipt"]["bundle"]].update(
+        submission="SUBMITTED", state="RUNNING", job_id="7"
+    )
+    exchange = w.controller.session.exchange
+
+    def fetch(request, *, receipt):
+        reply = exchange(request, receipt=receipt)
+        if request["action"] == "fetch":
+            reply["name"] = "helium.out"
+        return reply
+
+    w.controller.session.exchange = fetch
+    w.controller.monitor()
+
+    assert rows_for(w, path)[-1]["state"] == "RETURNED"
+    assert (path.parent / "returned" / "helium.out").is_file()
+
+
+@pytest.mark.parametrize("capabilities", [None, ["prepare", "submit", "status"]])
+def test_an_older_hpc_copy_is_not_sent_orca_inputs(workflow, capabilities):
+    w = workflow
+    path = w.paths[0].with_name("helium.inp")
+    path.write_bytes(ORCA_INPUT)
+    w.endpoint["capabilities"] = capabilities
+    with pytest.raises(ValueError, match="newer copy of Inkly"):
+        w.controller.preview([path], SETTINGS)
+    assert "prepare" not in actions(w)
+    assert not path.with_suffix(".inp.inkly.json").exists()
+
+
+def test_a_first_orca_run_names_orca():
+    text = backend.bridge.first_run_text(
+        {
+            "program": "orca",
+            "first_run": True,
+            "cluster_basis": {
+                "cluster": "riverbend",
+                "partition": "general",
+                "module": "/home/me/orca_6/orca",
+                "module_is_cluster_default": True,
+                "partition_rules_known": True,
+            },
+        }
+    )
+    assert "First ORCA job on riverbend" in text and "Gaussian" not in text
+    assert "copy /home/me/orca_6/orca" in text

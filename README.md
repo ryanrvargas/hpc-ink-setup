@@ -45,6 +45,8 @@ Connection settings if you prefer not to check.
 Inkly helps users interact with an HPC system in a more natural and productive way.
 
 Examples of what it can do:
+- prepare, submit, watch and return Gaussian and [ORCA](docs/ORCA.md) jobs from
+  Desktop, without needing a language model
 - explain Slurm usage and queue behavior
 - answer questions about your own jobs and the cluster from live, read-only
   Slurm data ([details](docs/INK_SLURM.md))

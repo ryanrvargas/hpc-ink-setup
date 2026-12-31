@@ -25,13 +25,14 @@ def _is_gaussian_16(gaussian: dict) -> bool:
 def _scratch_template(gaussian: dict, access: dict):
     if scratch_template_is_safe(gaussian.get("scratch")):
         return gaussian["scratch"]
-    for place in access.get("storage") or []:
+    # Folders that are there come before ones the job would have to make.
+    places = sorted(
+        access.get("storage") or [], key=lambda item: not item.get("exists")
+    )
+    for place in places:
         template = place.get("template")
-        if (
-            place.get("exists")
-            and place.get("writable")
-            and scratch_template_is_safe(template)
-        ):
+        usable = place.get("exists") and place.get("writable")
+        if (usable or place.get("creatable")) and scratch_template_is_safe(template):
             return template
     return None
 

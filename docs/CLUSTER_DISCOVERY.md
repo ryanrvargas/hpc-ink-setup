@@ -26,7 +26,10 @@ ink cluster probe --json     # the full result as JSON
   also the license group and whether you're in it, and the scratch folder its
   module sets. Gaussian or ORCA is listed as "not found" when no module exists.
 - **Storage:** scratch and work folders you can see, and whether you can
-  write to them.
+  write to them. Some sites keep scratch by project, such as
+  `/share/<group>/<you>`; those are found from your Unix groups. If the site
+  expects you to make your own folder there, the first job makes it. Folders
+  that name a group stay in your private file.
 - **What it couldn't check, and why.** Some sites don't let users see
   accounts or partition rules. When that happens, the probe says so instead of
   guessing, and marks a partition "unknown" rather than "yes".

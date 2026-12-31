@@ -313,3 +313,94 @@ def test_rows_say_whether_the_job_script_was_edited(tmp_path, monkeypatch):
     edited = {row["bundle"][0]: row["script_edited"] for row in response["jobs"]}
     # Only a recorded true marks an edit; anything else reads as unedited.
     assert edited == {"a": True, "b": False, "c": False}
+
+
+def ask(root, bundles, scheduler):
+    return job_list.statuses(scheduler, root.parent, root, bundles)
+
+
+def test_many_statuses_come_from_one_accounting_read(tmp_path):
+    root = tmp_path / "handoffs"
+    names = [f"{number:032x}" for number in range(120)]
+    for number, name in enumerate(names):
+        handoff(root, name, str(1000 + number))
+    before, calls = snapshot(root), []
+    accounting = "".join(
+        f"{1000 + number}|COMPLETED|0:0|2026-11-12T10:00:00|2026-11-12T10:05:00|00:05:00\n"
+        for number in range(120)
+    )
+
+    found = ask(root, names, scheduler_for(accounting, "", calls))
+
+    assert [args[0] for args in calls] == ["sacct"]
+    assert found[names[7]] == {
+        "job_id": "1007",
+        "submission": "SUBMITTED",
+        "state": "COMPLETED",
+        "exit_code": "0:0",
+    }
+    assert len(found) == 120 and snapshot(root) == before
+
+
+def test_statuses_use_the_queue_and_leave_out_what_is_not_known(tmp_path):
+    root = tmp_path / "handoffs"
+    queued, lost, prepared, absent = ("a" * 32, "b" * 32, "c" * 32, "d" * 32)
+    handoff(root, queued, "7")
+    handoff(root, lost, "8")
+    handoff(root, prepared, None, "PREPARED")
+
+    found = ask(
+        root,
+        [queued, lost, prepared, absent],
+        scheduler_for("", "7|PENDING|Priority|N/A|0:00\n"),
+    )
+
+    assert found == {
+        queued: {
+            "job_id": "7",
+            "submission": "SUBMITTED",
+            "state": "PENDING",
+            "exit_code": None,
+        },
+        prepared: {
+            "submission": "PREPARED",
+            "state": "PREPARED",
+            "exit_code": None,
+        },
+    }
+
+
+def test_statuses_survive_slurm_not_answering(tmp_path):
+    root = tmp_path / "handoffs"
+    handoff(root, "a" * 32, "7")
+
+    def broken(args, directory):
+        raise subprocess.TimeoutExpired(args, 30)
+
+    assert ask(root, ["a" * 32], broken) == {}
+
+
+@pytest.mark.parametrize(
+    "bundles",
+    [None, [], ["../x"], ["a" * 31], [7], ["a" * 32] * (job_list.MAX_STATUSES + 1)],
+)
+def test_statuses_refuse_anything_but_a_bounded_list_of_bundles(tmp_path, bundles):
+    with pytest.raises(ValueError, match="bundle IDs"):
+        ask(tmp_path, bundles, scheduler_for())
+
+
+def test_the_endpoint_answers_statuses_without_locks_or_changes(tmp_path, monkeypatch):
+    root = tmp_path / "handoffs"
+    handoff(root, "a" * 32, "7")
+    before = snapshot(root)
+    monkeypatch.setattr(
+        tensor, "_scheduler", scheduler_for("", "7|RUNNING|None|N/A|0:10\n")
+    )
+
+    reply = tensor.handle(
+        {"action": "statuses", "bundle": "e" * 32, "bundles": ["a" * 32]}, root
+    )
+
+    assert reply["bundle"] == "e" * 32
+    assert reply["statuses"]["a" * 32]["state"] == "RUNNING"
+    assert snapshot(root) == before

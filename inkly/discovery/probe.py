@@ -326,7 +326,8 @@ def probe(
                     )
                 programs[program].update(install)
 
-    places = storage(user, home, environ)
+    my_groups = sorted(groups) if groups is not None else environment.user_groups()
+    places = storage(user, home, environ, groups=my_groups)
     modulepath = [
         environment.template(path, user, home) for path in modules.get("modulepath", [])
     ]
@@ -358,7 +359,12 @@ def probe(
         },
         "programs": programs,
         "storage_conventions": sorted(
-            {place["template"] for place in places if place["exists"]}
+            {
+                place["template"]
+                for place in places
+                # A project's folder names your group, so it stays with your access.
+                if place["exists"] and place["source"] != "project folder"
+            }
         ),
         "level": "observed",
         "unavailable": unavailable,
@@ -378,7 +384,6 @@ def probe(
     default = parsers.default_account(query("my_default_account") or "")
     my_qos = sorted({name for row in associations for name in row["qos"]})
     all_limits = parsers.qos_limits(query("qos_limits") or "")
-    my_groups = sorted(groups) if groups is not None else environment.user_groups()
     restricted = {row["partition"] for row in associations}
     association_partitions = (
         set() if not associations or None in restricted else restricted

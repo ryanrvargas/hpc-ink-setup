@@ -149,13 +149,23 @@ def summary(facts: dict, access: dict, saved=None) -> str:
     if others:
         lines.append("  also found: " + ", ".join(others))
 
-    places = [place for place in access.get("storage", []) if place["exists"]]
+    places = [
+        place
+        for place in access.get("storage", [])
+        if place["exists"] or place.get("creatable")
+    ]
     if places:
         lines.append(
             "Storage: "
             + "; ".join(
                 f"{place['source']} {place['path']}"
-                + (" (writable)" if place["writable"] else " (read-only)")
+                + (
+                    " (writable)"
+                    if place["writable"]
+                    else " (the job makes it)"
+                    if place.get("creatable")
+                    else " (read-only)"
+                )
                 for place in places
             )
         )
@@ -343,6 +353,32 @@ def _sync(arguments) -> int:
     return 0
 
 
+def _orca(arguments) -> int:
+    from inkly.orca import install
+
+    try:
+        if arguments.forget:
+            print(
+                "Forgot your own copy of ORCA; it was not deleted."
+                if install.forget()
+                else "No copy of your own was saved."
+            )
+            return 0
+        if arguments.path:
+            chosen = install.check(arguments.path, arguments.module)
+            install.remember(chosen)
+            print("Saved. ORCA jobs will use this copy.")
+        else:
+            chosen = install.find(store.load()[0])
+    except (OSError, ValueError) as error:
+        print(f"{error}.", file=sys.stderr)
+        return 1
+    print(f"  ORCA: {chosen.executable or 'from the module below'}")
+    if chosen.modules:
+        print(f"  modules: {', '.join(chosen.modules)}")
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog="ink cluster",
@@ -375,8 +411,23 @@ def main(argv=None) -> int:
         "--no-share", action="store_true", help="never write to the shared folder"
     )
     sync.add_argument("--json", action="store_true", help="print the result as JSON")
+    orca = commands.add_parser(
+        "orca", help="use your own copy of ORCA, or show which one Inkly would use"
+    )
+    orca.add_argument("path", nargs="?", help="full path to orca or its folder")
+    orca.add_argument(
+        "--module",
+        action="append",
+        default=[],
+        help="a module it needs, such as OpenMPI (may be repeated)",
+    )
+    orca.add_argument(
+        "--forget", action="store_true", help="go back to the cluster's module"
+    )
     arguments = parser.parse_args(argv)
 
+    if arguments.command == "orca":
+        return _orca(arguments)
     if arguments.command == "sync":
         return _sync(arguments)
     if arguments.command == "interpret":

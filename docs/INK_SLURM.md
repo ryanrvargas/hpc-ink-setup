@@ -25,6 +25,16 @@ ink "how many idle nodes are there?"
 ink "what is the maximum walltime on each partition?"
 ```
 
+### Answers that don't use the language model
+
+Plain questions about your jobs now, why a job is pending, when it will start,
+how efficient your jobs were, idle nodes and partition time limits are answered
+straight from the Slurm data above. The language model never sees them, so it
+can't contradict the figures, and these answers work even when no model is
+running. The question has to be only that: "why is my job pending?" is answered
+directly, while "why is my job pending and should I use another partition?"
+goes to the model with the same live data.
+
 ### Your jobs now (`my_jobs`)
 
 For each of your queued or running jobs: partition, CPUs, nodes, memory,
@@ -48,7 +58,8 @@ ones with:
   isn't reported as half idle;
 - **memory peak:** the largest step's peak memory ÷ the job's allocated memory.
 
-Jobs shorter than a minute get no percentages. Slurm samples memory, so
+Jobs shorter than a minute get no percentages, and the averages say how many
+of the listed jobs they cover. Slurm samples memory, so
 a short spike (such as the one that ends an out-of-memory job) may not
 show in the peak.
 

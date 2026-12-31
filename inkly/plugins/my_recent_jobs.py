@@ -264,6 +264,11 @@ def _average(values: list[float]) -> str:
     return _percent(sum(values) / len(values))
 
 
+def _measured(values: list[float], shown: list[RecentJob]) -> str:
+    """How many of the listed jobs a figure covers; short jobs have none."""
+    return f"{len(values)} of {len(shown)} jobs"
+
+
 def _efficiency_lines(shown: list[RecentJob]) -> list[str]:
     cpu = [value for job in shown if (value := job.cpu_use()) is not None]
     memory = [value for job in shown if (value := job.memory_use()) is not None]
@@ -280,9 +285,14 @@ def _efficiency_lines(shown: list[RecentJob]) -> list[str]:
     if cpu or memory:
         figures = []
         if cpu:
-            figures.append(f"average CPU use {_average(cpu)}")
+            figures.append(
+                f"average CPU use {_average(cpu)} (measured for {_measured(cpu, shown)})"
+            )
         if memory:
-            figures.append(f"average memory peak {_average(memory)} of the request")
+            figures.append(
+                f"average memory peak {_average(memory)} of the request "
+                f"(measured for {_measured(memory, shown)})"
+            )
         lines.append(f"Across the jobs listed: {', '.join(figures)}.")
     if long_enough and not cpu and not memory:
         lines.append(

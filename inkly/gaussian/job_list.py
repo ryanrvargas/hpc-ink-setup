@@ -252,3 +252,80 @@ def list_jobs(scheduler, directory, root):
         "total": total,
         "observed_at": datetime.now(timezone.utc).isoformat(),
     }
+
+
+# Handoffs one "statuses" request may name.
+MAX_STATUSES = 500
+
+
+def statuses(scheduler, directory, root, bundles):
+    """Current Slurm states of many handoffs, from one read of each source.
+
+    Desktop's watch asks this instead of one status per job, so thousands of
+    active jobs cost Slurm a few queries per check. A handoff whose state can't
+    be settled here (unreadable receipt, or Slurm did not answer) is left out;
+    the caller asks for that one on its own.
+    """
+    if (
+        not isinstance(bundles, list)
+        or not 1 <= len(bundles) <= MAX_STATUSES
+        or not all(
+            isinstance(name, str) and re.fullmatch(r"[0-9a-f]{32}", name)
+            for name in bundles
+        )
+    ):
+        raise ValueError(f"Name 1 to {MAX_STATUSES} bundle IDs")
+    info = root.lstat()
+    if not _owned(info, stat.S_ISDIR) or info.st_mode & 0o022:
+        raise PermissionError("Job history requires protected, owned handoff storage")
+    rows = {}
+    for name in dict.fromkeys(bundles):
+        path = os.path.join(root, name)
+        try:
+            folder = os.lstat(path)
+            if not _owned(folder, stat.S_ISDIR) or folder.st_mode & 0o022:
+                continue
+            row = _receipt(_Folder(name, path))
+        except (OSError, ValueError, TypeError, AttributeError):
+            continue
+        if row:
+            rows[name] = row
+    ids = sorted({row["job_id"] for row in rows.values() if row["job_id"]}, key=int)
+    accounting = queue = {}
+    if ids:
+        uid = str(os.getuid())
+        oldest = min(
+            _moment(row["prepared_at"]) for row in rows.values() if row["job_id"]
+        )
+        since = (oldest - timedelta(days=1)).astimezone().strftime("%Y-%m-%d")
+        try:
+            accounting = _accounting(scheduler, directory, uid, ids, since)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        if any(job not in accounting for job in ids):
+            try:
+                queue = _queue(scheduler, directory, uid, ids)
+            except (OSError, subprocess.SubprocessError):
+                pass
+    found = {}
+    for name, row in rows.items():
+        job = row["job_id"]
+        state = {"state": row["submission"], "exit_code": None}
+        if job:
+            state = accounting.get(job) or queue.get(job)
+            if state is None:
+                continue
+            state = {"state": state["state"], "exit_code": state.get("exit_code")}
+        found[name] = {
+            **({"job_id": job} if job else {}),
+            "submission": row["submission"],
+            **state,
+        }
+    return found
+
+
+class _Folder:
+    """The two attributes _receipt() reads from a directory entry."""
+
+    def __init__(self, name, path):
+        self.name, self.path = name, path

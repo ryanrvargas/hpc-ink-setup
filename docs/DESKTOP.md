@@ -536,7 +536,18 @@ for inspection. Jobs that are running or have ended (completed, failed, timed
 out, out of memory or cancelled) do not stop other files from being submitted,
 so a failure loaded with Load my jobs can stay in the list. While watching, a
 job that ended without a result is reported once in Activity, with a pointer
-to Job details, and the other jobs keep being watched.
+to Job details, and the other jobs keep being watched. The same goes for a
+finished job whose result can't be saved (a full disk, a missing folder) or is
+refused by the HPC's checks: Activity says why, the others still come back, and
+a notice at the end lists what is left. Nothing is deleted on the HPC, so
+**Check & return results** can collect it later.
+
+With 10 or more jobs in the list, Desktop asks the HPC for all their states
+together, a few Slurm queries per check however many jobs there are. An older
+HPC copy of Inkly is asked about each job in turn, as before.
+
+If your inputs are on a USB drive that comes back under another letter, logs go
+to the `returned` folder beside the inputs on the drive as it is now.
 
 ## Cancel a pending job or run a file again
 

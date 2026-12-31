@@ -23,7 +23,7 @@ from inkly.discovery.selection import choose_settings
 from inkly.core.storage import history_lock, private_directory, private_open
 from inkly.gaussian.job_spec import GaussianJobSpec
 from inkly.gaussian.job_insights import job_details
-from inkly.gaussian.job_list import list_jobs
+from inkly.gaussian.job_list import list_jobs, statuses
 from inkly.gaussian import script_revision
 from inkly.gaussian import submission
 from inkly.gaussian.sbatch import generate_sbatch
@@ -46,6 +46,7 @@ CAPABILITIES = (
     "revise_script",
     "check_submission",
     "cluster",
+    "statuses",
 )
 # Slurm accounting can lag scancel by a moment; re-read briefly, never retry it.
 CANCEL_STATUS_READS = 5
@@ -455,6 +456,17 @@ def handle(request, root=None):
             "bundle": bundle,
             **list_jobs(
                 _scheduler, Path.home(), root or Path.home() / ".inkly" / "tensor"
+            ),
+        }
+    if action == "statuses":
+        # Read-only states of many handoffs, for a watch over a large batch.
+        return {
+            "bundle": bundle,
+            "statuses": statuses(
+                _scheduler,
+                Path.home(),
+                root or Path.home() / ".inkly" / "tensor",
+                request.get("bundles"),
             ),
         }
     if action == "job_details":

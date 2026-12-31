@@ -292,6 +292,13 @@ STORAGE_PATTERNS = (
     "/lscratch",
     "/tmp",
 )
+# Sites that keep scratch by project: a folder for the Unix group, then yours.
+GROUP_STORAGE_PATTERNS = (
+    "/share/{group}/{user}",
+    "/scratch/{group}/{user}",
+    "/work/{group}/{user}",
+    "/ocean/projects/{group}/{user}",
+)
 
 
 def template(path: str, user: str, home: str) -> str:
@@ -304,9 +311,19 @@ def template(path: str, user: str, home: str) -> str:
 
 
 def storage(
-    user: str, home: str, environ=None, isdir=os.path.isdir, access=os.access
+    user: str,
+    home: str,
+    environ=None,
+    isdir=os.path.isdir,
+    access=os.access,
+    groups=(),
 ) -> list[dict]:
-    """Storage places this person can see, from variables and common paths."""
+    """Storage places this person can see, from variables and common paths.
+
+    With ``groups``, also a folder of theirs inside a project's scratch. Some
+    sites expect people to make that folder themselves; ``creatable`` then says
+    that it is missing but the job may make it.
+    """
     environ = os.environ if environ is None else environ
     places = []
     seen = set()
@@ -320,9 +337,17 @@ def storage(
         if path not in seen:
             seen.add(path)
             places.append({"source": "common path", "path": path})
+    for group in groups:
+        for pattern in GROUP_STORAGE_PATTERNS:
+            path = pattern.replace("{group}", group).replace("{user}", user)
+            if path not in seen and isdir(os.path.dirname(path)):
+                seen.add(path)
+                places.append({"source": "project folder", "path": path})
     for place in places:
         path = place["path"]
         place["template"] = template(path, user, home)
         place["exists"] = isdir(path)
         place["writable"] = place["exists"] and access(path, os.W_OK | os.X_OK)
+        if place["source"] == "project folder" and not place["exists"]:
+            place["creatable"] = access(os.path.dirname(path), os.W_OK | os.X_OK)
     return places

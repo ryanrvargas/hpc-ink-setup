@@ -149,13 +149,23 @@ def summary(facts: dict, access: dict, saved=None) -> str:
     if others:
         lines.append("  also found: " + ", ".join(others))
 
-    places = [place for place in access.get("storage", []) if place["exists"]]
+    places = [
+        place
+        for place in access.get("storage", [])
+        if place["exists"] or place.get("creatable")
+    ]
     if places:
         lines.append(
             "Storage: "
             + "; ".join(
                 f"{place['source']} {place['path']}"
-                + (" (writable)" if place["writable"] else " (read-only)")
+                + (
+                    " (writable)"
+                    if place["writable"]
+                    else " (the job makes it)"
+                    if place.get("creatable")
+                    else " (read-only)"
+                )
                 for place in places
             )
         )

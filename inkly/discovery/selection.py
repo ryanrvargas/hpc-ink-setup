@@ -115,7 +115,7 @@ def choose_settings(
             rejected.append(f"{name}: partition is not up")
             continue
         if partition.get("gpus_per_node"):
-            rejected.append(f"{name}: GPU partition (Gaussian runs on CPUs here)")
+            rejected.append(f"{name}: GPU partition (this job runs on CPUs)")
             continue
         limit = partition.get("max_time_minutes")
         if limit is not None and minutes > limit:

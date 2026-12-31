@@ -96,7 +96,7 @@ These run only for the person's own jobs, and only when they click:
 
 | Action | Command | Asks first? |
 |---|---|---|
-| Check an edited job script | `sbatch --test-only` (submits nothing) | no |
+| Check an edited job script, an ORCA script, or any script on a cluster Inkly discovered | `sbatch --test-only` (submits nothing) | no |
 | Submit prepared jobs | `sbatch` | yes, with what will be submitted |
 | Cancel a waiting job | `scancel --state=PENDING <own job>` | yes |
 | Status and results | `squeue` and `sacct` for the person's own jobs | no |

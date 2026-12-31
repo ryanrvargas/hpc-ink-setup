@@ -27,6 +27,7 @@ from inkly.gaussian.job_list import list_jobs, statuses
 from inkly.gaussian import script_revision
 from inkly.gaussian import submission
 from inkly.gaussian.sbatch import generate_sbatch
+from inkly.orca import job as orca_job
 
 
 MAX_INPUT = 5 * 1024 * 1024
@@ -48,6 +49,9 @@ CAPABILITIES = (
     "cluster",
     "statuses",
 )
+# Programs whose inputs "prepare" accepts beyond Gaussian, reported beside the
+# operations so Desktop can tell an older HPC copy apart.
+PROGRAMS = ("orca",)
 # Slurm accounting can lag scancel by a moment; re-read briefly, never retry it.
 CANCEL_STATUS_READS = 5
 
@@ -203,6 +207,10 @@ def _resource_preview(data, request, profile):
     }
 
 
+def program_name(receipt):
+    return "ORCA" if receipt.get("program") == "orca" else "Gaussian"
+
+
 def _state(directory, receipt):
     job = receipt.get("job_id")
     if not job:
@@ -337,7 +345,7 @@ def _revise(directory, receipt, request):
 
 
 def _remember_run(receipt):
-    """Note that Gaussian ran correctly on a probed cluster with this module.
+    """Note that a program ran correctly on a probed cluster with this module.
 
     Only jobs prepared from a probe result are recorded. The record is a
     convenience, so a folder that cannot be written never blocks a result.
@@ -347,7 +355,10 @@ def _remember_run(receipt):
         return
     try:
         discovery_store.record_run(
-            basis["cluster"], "gaussian", basis["module"], _now()
+            basis["cluster"],
+            receipt.get("program", "gaussian"),
+            basis["module"],
+            _now(),
         )
     except (OSError, ValueError, KeyError):
         pass
@@ -420,6 +431,66 @@ def _check_submission(directory, receipt, request):
     return {**receipt, **_state(directory, receipt), "found": False}
 
 
+def _prepare_orca(directory, request, data):
+    """Prepare one ORCA input; Slurm checks the script and nothing is submitted."""
+    name, bundle = request["name"], request["bundle"]
+    if not orca_job.INPUT_NAME.fullmatch(name):
+        raise ValueError("The input must be a safe .inp filename")
+    facts, access = discovery_store.load()
+    made = orca_job.build(
+        request,
+        data,
+        resolve_cluster_profile(),
+        facts,
+        access,
+        discovery_store.load_recipes,
+    )
+    script = made["script"].encode()
+    directory.mkdir(mode=0o700)
+    private_directory(directory)
+    _write(directory / name, data)
+    _write(directory / orca_job.RUN_NAME, made["run_input"])
+    _write(directory / "job.sbatch", script)
+    try:
+        accepted = script_revision.test_only(
+            _scheduler, directory, "job.sbatch", f"inkly:{bundle}"
+        )
+    except ValueError:
+        shutil.rmtree(directory)
+        raise
+    receipt = {
+        "bundle": bundle,
+        "name": name,
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "script_sha256": hashlib.sha256(script).hexdigest(),
+        "submission": "PREPARED",
+        **made["receipt"],
+        "slurm_check": {
+            "result": "accepted" if accepted is None else "unavailable",
+            "checked": _now(),
+        },
+    }
+    _save(directory / "receipt.json", receipt)
+    return {**receipt, "script": made["script"]}
+
+
+def _result(directory, receipt):
+    """(file name, contents) of a finished job's verified output."""
+    stem = Path(receipt["name"]).stem
+    if receipt.get("program") == "orca":
+        data = _read(directory / f"{stem}.out")
+        if not orca_job.finished(data):
+            raise ValueError("ORCA output is incomplete or reports an error")
+        return f"{stem}.out", data
+    data = _read(directory / f"{stem}.log")
+    if (
+        data.count(b"Normal termination of Gaussian") < receipt["stages"]
+        or b"Error termination" in data
+    ):
+        raise ValueError("Gaussian output is incomplete or reports an error")
+    return f"{stem}.log", data
+
+
 def handle(request, root=None):
     """Process exactly one explicit operation; never retry a submission."""
     if os.name != "posix":
@@ -439,7 +510,7 @@ def handle(request, root=None):
         return {
             "bundle": bundle,
             "version": __version__,
-            "capabilities": list(CAPABILITIES),
+            "capabilities": [*CAPABILITIES, *PROGRAMS],
         }
     if action == "cluster":
         # Bundle-independent. Reads the saved check; "probe": true first runs
@@ -480,6 +551,8 @@ def handle(request, root=None):
         data = base64.b64decode(request["data"], validate=True)
         if not data or len(data) > MAX_INPUT:
             raise ValueError("Input must be nonempty and at most 5 MiB")
+        if isinstance(name, str) and name.lower().endswith(".inp"):
+            return _prepare_orca(directory, request, data)
         stages = _validate_input(data)
         profile = resolve_cluster_profile()
         facts = access = None
@@ -588,15 +661,15 @@ def handle(request, root=None):
                 and request.get("confirm_first_run") is not True
             ):
                 raise ValueError(
-                    "This is the first Gaussian job Inkly would run on this "
+                    f"This is the first {program_name(receipt)} job Inkly would run on this "
                     "cluster, using settings it discovered rather than ones "
                     "checked by a person. Review the script and confirm the "
                     "first run (confirm_first_run) to submit it."
                 )
-            for name, key in [
-                (receipt["name"], "sha256"),
-                ("job.sbatch", "script_sha256"),
-            ]:
+            prepared = [(receipt["name"], "sha256"), ("job.sbatch", "script_sha256")]
+            if "run_sha256" in receipt:
+                prepared.append((orca_job.RUN_NAME, "run_sha256"))
+            for name, key in prepared:
                 if hashlib.sha256(_read(directory / name)).hexdigest() != receipt[key]:
                     raise ValueError("Prepared input or script changed; prepare again")
             # Persist uncertainty BEFORE calling Slurm. A disconnect/timeout must
@@ -652,13 +725,7 @@ def handle(request, root=None):
             raise ValueError(
                 "Output is unavailable until Slurm reports COMPLETED / 0:0"
             )
-        name = Path(receipt["name"]).stem + ".log"
-        data = _read(directory / name)
-        if (
-            data.count(b"Normal termination of Gaussian") < receipt["stages"]
-            or b"Error termination" in data
-        ):
-            raise ValueError("Gaussian output is incomplete or reports an error")
+        name, data = _result(directory, receipt)
         _remember_run(receipt)
         return {
             "bundle": bundle,

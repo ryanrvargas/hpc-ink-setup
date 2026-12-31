@@ -10,6 +10,8 @@ import subprocess
 
 TAIL_BYTES = 16 * 1024
 TAIL_LINES = 60
+# How ORCA reports a stopped run near the end of its output.
+ORCA_ERRORS = ("error termination", "aborting the run", "error :", "error:")
 FAILED_STATES = {"FAILED", "TIMEOUT", "OUT_OF_MEMORY"}
 
 
@@ -158,7 +160,7 @@ def job_details(root, bundle, scheduler):
     receipt = json.loads(raw)
     name = receipt.get("name", "")
     if not isinstance(name, str) or not re.fullmatch(
-        r"[A-Za-z0-9][A-Za-z0-9_.-]*\.(?:gjf|com)", name, re.I
+        r"[A-Za-z0-9][A-Za-z0-9_.-]*\.(?:gjf|com|inp)", name, re.I
     ):
         raise ValueError("Invalid recorded input filename")
     if receipt.get("bundle") != bundle:
@@ -171,20 +173,24 @@ def job_details(root, bundle, scheduler):
         "script_edited": receipt.get("script_edited") is True,
         **status,
         "logs": [],
+        # The name every Desktop version reads, whichever program ran.
         "gaussian_error": None,
+        "program": "orca" if receipt.get("program") == "orca" else "gaussian",
     }
     if status["state"].split()[0] in FAILED_STATES:
         # Slurm's default combines stdout/stderr in slurm-<id>.out. Never accept
         # filenames, globs or scheduler-reported paths from the request.
-        gaussian = _tail(directory / (Path(name).stem + ".log"))
+        orca = result["program"] == "orca"
+        output = _tail(directory / (Path(name).stem + (".out" if orca else ".log")))
+        marks = ORCA_ERRORS if orca else ("error termination",)
         result["logs"] = [
-            gaussian,
+            output,
             _tail(directory / ("slurm-" + receipt["job_id"] + ".out")),
         ]
         errors = [
             line
-            for line in gaussian["text"].splitlines()
-            if "error termination" in line.lower()
+            for line in output["text"].splitlines()
+            if any(mark in line.lower() for mark in marks)
         ]
         result["gaussian_error"] = errors[-1] if errors else None
     return result

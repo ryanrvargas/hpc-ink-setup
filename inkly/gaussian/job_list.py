@@ -20,7 +20,7 @@ import subprocess
 MAX_SCANNED = 20000
 # Job IDs per sacct call; 500 IDs keep each command line near 5 KB.
 ID_CHUNK = 500
-NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.(?:gjf|com)", re.I)
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.(?:gjf|com|inp)", re.I)
 JOB_ID = re.compile(r"[0-9]{1,20}")
 SUBMISSIONS = {"PREPARED", "SUBMITTED", "SUBMISSION_UNKNOWN"}
 # Accounting for these may lag the queue; a final state never comes from it.

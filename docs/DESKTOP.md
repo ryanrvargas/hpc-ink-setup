@@ -11,6 +11,10 @@ This is a development build for workflow review, not a signed installer.
 Follow your institution's software distribution process; code signing and
 automatic updates are not part of this change.
 
+Desktop takes Gaussian (`.gjf`, `.com`) and ORCA (`.inp`) inputs. This guide uses
+Gaussian names such as `NAME.log`; an ORCA job returns `NAME.out`. See
+[ORCA.md](ORCA.md) for what differs.
+
 ## Download and open Inkly Desktop
 
 The EXE is **not committed to Git**. The helper pins the

@@ -396,7 +396,7 @@ def _publish(temporary, path):
 
 def retrieve(response, output):
     name = response["name"]
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.log", name):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.(?:log|out)", name):
         raise ValueError("Unsafe output filename")
     data = base64.b64decode(response["data"], validate=True)
     if hashlib.sha256(data).hexdigest() != response["sha256"]:
@@ -452,16 +452,25 @@ def _preview(response):
     resources = response.get("resources")
     if not isinstance(resources, dict):
         raise ValueError("Install the matching HPC version for the resource preview")
-    print(f"Prepared {response['name']} ({response['stages']} Gaussian stages)")
+    print(
+        f"Prepared {response['name']} ({response['stages']} {program_name(response)} stages)"
+    )
     print(f"CPUs: {resources['cpus']} ({resources['cpus_source']})")
     print(f"Exported CPUs by stage: {resources['exported_cpus']}")
-    print(f"Exported Gaussian memory by stage (MB): {resources['exported_memory_mb']}")
-    print(f"Gaussian runtime memory: {resources['gaussian_memory_mb']} MB")
+    print(f"Exported memory by stage (MB): {resources['exported_memory_mb']}")
+    print(
+        f"{program_name(response)} runtime memory: {resources['gaussian_memory_mb']} MB"
+    )
     print(
         f"Slurm total memory: {resources['slurm_memory_mib']} MiB ({resources['memory_source']})"
     )
     print(f"Wall time limit: {resources['hours']} hour(s)")
     print("Original input is preserved. TENSOR retains scientific setup and analysis.")
+
+
+def program_name(response):
+    """The program a prepared job runs, for messages."""
+    return "ORCA" if response.get("program") == "orca" else "Gaussian"
 
 
 def first_run_text(response):
@@ -473,6 +482,7 @@ def first_run_text(response):
     if response.get("first_run") is not True:
         return None
     basis = response.get("cluster_basis") or {}
+    program = program_name(response)
     placed = f"partition {basis.get('partition', '?')}"
     if basis.get("account"):
         placed += f", account {basis['account']}"
@@ -482,11 +492,11 @@ def first_run_text(response):
     if basis.get("module_is_cluster_default") is not True:
         module += " (not the cluster's default module)"
     lines = [
-        f"First Gaussian job on {basis.get('cluster', 'this cluster')}.",
-        "Inkly has not run Gaussian here before. It chose these settings from "
+        f"First {program} job on {basis.get('cluster', 'this cluster')}.",
+        f"Inkly has not run {program} here before. It chose these settings from "
         "what it found on the cluster, and nobody has checked them:",
         f"  {placed}",
-        f"  module {module}",
+        f"  {'copy' if module.startswith('/') else 'module'} {module}",
     ]
     if basis.get("partition_rules_known") is not True:
         lines.append("  Inkly could not read who may use this partition.")

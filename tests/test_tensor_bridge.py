@@ -321,6 +321,22 @@ def test_a_connection_lost_after_answers_is_not_reported_as_a_login_problem(
     assert "matching HPC version" not in str(error.value)
 
 
+def test_a_connection_lost_between_two_checks_is_reported_as_lost(monkeypatch):
+    # The connection is already gone when Desktop sends its next question.
+    peer = (
+        "import json, sys\n"
+        "line = sys.stdin.buffer.readline()\n"
+        "print(json.dumps({'ok': True, **json.loads(line)}), flush=True)\n"
+    )
+    receipt = fake_remote(monkeypatch, peer)
+    with bridge.Session(receipt, "ssh") as session:
+        assert session.exchange({"action": "status"})["action"] == "status"
+        session.process.wait(timeout=30)
+        with pytest.raises(ValueError) as error:
+            session.exchange({"action": "status"})
+    assert str(error.value) == bridge.LOST_CONNECTION
+
+
 def test_a_connection_that_never_answers_still_points_to_login_and_version(
     monkeypatch,
 ):

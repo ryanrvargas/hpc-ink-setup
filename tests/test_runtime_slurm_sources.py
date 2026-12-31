@@ -47,7 +47,7 @@ def test_slurm_commands_are_listed_after_the_answer_not_shown_to_the_model(
         },
     )
 
-    response = runtime.handle_query("user1", "what are my jobs doing?")
+    response = runtime.handle_query("user1", "are my jobs using the cluster well?")
 
     prompt = backend.prompts[0]
     assert "Slurm command:" not in prompt

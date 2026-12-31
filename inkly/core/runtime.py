@@ -4,6 +4,7 @@ from pathlib import Path
 from threading import BoundedSemaphore
 import textwrap
 
+from inkly.core import fixed_answers
 from inkly.core.conversation import ConversationManager
 from inkly.core.diagnostics import DiagnosticSession
 from inkly.llm.backend import LLMBackend
@@ -37,6 +38,9 @@ class InklyRuntime:
         self._request_gate = BoundedSemaphore(
             value=self.config.core.max_concurrent_requests
         )  # Limits concurrent requests for thread safety
+        # Whether the last answer came from Inkly itself. The model streams its
+        # answers to a terminal; these still have to be printed.
+        self.answered_without_model = False
 
     # Keep safety-critical source-scoping rules early in the contract so they survive
     # prompt-length truncation when optional context or a long query consumes the budget.
@@ -325,6 +329,20 @@ class InklyRuntime:
             )
         return self.CLUSTER_SCOPE_WITHHELD_RESPONSE
 
+    def _fixed_answer(self, query: str, discovered: dict) -> str | None:
+        """Answer a plain Slurm question from its plugin, or None for the model."""
+        question = fixed_answers.match(query)
+        plugin = discovered.get(question.plugin) if question else None
+        if plugin is None:
+            return None
+        try:
+            outputs = {question.plugin: plugin.run(query)}
+        except Exception:
+            return None  # The usual path runs it again and reports the problem.
+        cleaned, commands = self._split_source_commands(outputs)
+        text = fixed_answers.answer(question, cleaned[question.plugin])
+        return self._with_source_note(text, commands) if text else None
+
     def assemble_prompt(
         self,
         *,
@@ -396,6 +414,7 @@ class InklyRuntime:
         """
         Handle a user query end-to-end:
         - Appends the user turn to the conversation
+        - Answers plain Slurm questions directly from live data, without the model
         - Discovers and selects plugins (optionally using retrieval)
         - Forces Gaussian documentation selection for local-cluster Gaussian queries
         - Runs selected plugins with the current query and collects their outputs
@@ -410,6 +429,15 @@ class InklyRuntime:
             # Add the user query to the conversation history
             self.conversation.append_turn(user_id, "user", query)
             discovered = self.plugins.discover()  # Find all available plugins
+            self.answered_without_model = False
+
+            fixed = self._fixed_answer(query, discovered)
+            if fixed is not None:
+                self.answered_without_model = True
+                self.conversation.append_turn(
+                    user_id, "assistant", self.split_source_note(fixed)[0]
+                )
+                return fixed
 
             plugin_outputs = {}
             selected_plugins = []
@@ -502,6 +530,7 @@ class InklyRuntime:
                 self.conversation.append_turn(
                     user_id, "assistant", source_scoped_response
                 )
+                self.answered_without_model = True
                 return source_scoped_response
 
             # Build conversation history context for the prompt

@@ -4699,7 +4699,7 @@ def test_a_first_run_is_not_submitted_without_its_own_confirmation(workflow):
     mark_first_run(w, w.paths[0])
     sent = submit_requests(w)
     review_id = w.controller.review_id
-    with pytest.raises(ValueError, match="first Gaussian job on a probed cluster"):
+    with pytest.raises(ValueError, match="first job of a program on a probed cluster"):
         w.controller.submit(review_id, True)
     assert sent == [] and w.controller.review_id == review_id  # Approval not used.
     w.controller.submit(review_id, True, True)
@@ -4875,7 +4875,9 @@ def test_native_window_shows_the_cluster_and_asks_before_checking_again(
         assert "Cuttlefish" not in app.subtitle.cget("text")
         app.events.put(("cluster", dict(CLUSTER_REPORT)))
         app.drain()
-        assert app.subtitle.cget("text") == "Gaussian calculations on riverbend"
+        assert (
+            app.subtitle.cget("text") == "Gaussian and ORCA calculations on riverbend"
+        )
         windows = [c for c in root.winfo_children() if isinstance(c, tk.Toplevel)]
         assert len(windows) == 1 and windows[0].title() == "Cluster"
         scheduled, questions = [], []
@@ -4951,3 +4953,60 @@ def test_native_window_saves_a_test_calculation_and_adds_it(
         assert target.read_bytes() == before
     finally:
         app.close()
+
+
+ORCA_INPUT = b"! HF STO-3G\n%maxcore 500\n* xyz 0 1\nHe 0 0 0\n*\n"
+
+
+def test_an_orca_input_returns_its_out_file(workflow):
+    w = workflow
+    path = w.paths[0].with_name("helium.inp")
+    path.write_bytes(ORCA_INPUT)
+    w.endpoint["capabilities"].append("orca")
+    w.controller.preview([path], SETTINGS)
+    w.records[w.controller.items[0]["receipt"]["bundle"]].update(
+        submission="SUBMITTED", state="RUNNING", job_id="7"
+    )
+    exchange = w.controller.session.exchange
+
+    def fetch(request, *, receipt):
+        reply = exchange(request, receipt=receipt)
+        if request["action"] == "fetch":
+            reply["name"] = "helium.out"
+        return reply
+
+    w.controller.session.exchange = fetch
+    w.controller.monitor()
+
+    assert rows_for(w, path)[-1]["state"] == "RETURNED"
+    assert (path.parent / "returned" / "helium.out").is_file()
+
+
+@pytest.mark.parametrize("capabilities", [None, ["prepare", "submit", "status"]])
+def test_an_older_hpc_copy_is_not_sent_orca_inputs(workflow, capabilities):
+    w = workflow
+    path = w.paths[0].with_name("helium.inp")
+    path.write_bytes(ORCA_INPUT)
+    w.endpoint["capabilities"] = capabilities
+    with pytest.raises(ValueError, match="newer copy of Inkly"):
+        w.controller.preview([path], SETTINGS)
+    assert "prepare" not in actions(w)
+    assert not path.with_suffix(".inp.inkly.json").exists()
+
+
+def test_a_first_orca_run_names_orca():
+    text = backend.bridge.first_run_text(
+        {
+            "program": "orca",
+            "first_run": True,
+            "cluster_basis": {
+                "cluster": "riverbend",
+                "partition": "general",
+                "module": "/home/me/orca_6/orca",
+                "module_is_cluster_default": True,
+                "partition_rules_known": True,
+            },
+        }
+    )
+    assert "First ORCA job on riverbend" in text and "Gaussian" not in text
+    assert "copy /home/me/orca_6/orca" in text

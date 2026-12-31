@@ -9,6 +9,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+from tensor_picker import result_name
 from tensor_desktop_status import (
     MAX_SCRIPT,
     SCRIPT_WARNING as WARNING,
@@ -131,7 +132,7 @@ class ScriptWindow:
             return False
         if self.warned:
             return True
-        log = Path(self.row["name"]).with_suffix(".log").name
+        log = result_name(self.row["name"])
         self.warned = messagebox.askyesno(
             "Change the job script?",
             WARNING.format(log=log),

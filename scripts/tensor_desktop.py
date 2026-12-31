@@ -276,7 +276,7 @@ class DesktopApp:
         ).pack(anchor="w")
         self.subtitle = tk.Label(
             banner,
-            text="Gaussian calculations on your HPC cluster",
+            text="Gaussian and ORCA calculations on your HPC cluster",
             background="#142b45",
             foreground="#bed6e8",
             font=("Segoe UI", 11),
@@ -373,7 +373,7 @@ class DesktopApp:
         self.hint = ttk.Label(
             content,
             text=(
-                "Add .gjf or .com inputs, or Load my jobs from the HPC. Preview, "
+                "Add .gjf, .com or .inp inputs, or Load my jobs from the HPC. Preview, "
                 "Submit and Check use the whole list; Cancel job, Run again and "
                 "CPUs & memory use selected rows."
             ),
@@ -403,7 +403,7 @@ class DesktopApp:
             (
                 "Input file",
                 "CPUs",
-                "Gaussian MB",
+                "Program MB",
                 "Slurm MiB",
                 "Hours",
                 "Stages",
@@ -715,7 +715,7 @@ class DesktopApp:
                 + files
                 + "\n\nYou can re-prepare these inputs in their original "
                 "locations. Inkly will archive each old receipt and create a new "
-                "one. Your Gaussian input files will not be moved or changed. "
+                "one. Your input files will not be moved or changed. "
                 "This step only creates a preview; it does not submit a Slurm job."
                 + "\n\nIMPORTANT: If you previously submitted any of these "
                 "calculations, check your Slurm jobs before submitting a replacement. "
@@ -1370,26 +1370,26 @@ class DesktopApp:
     def add_files(self):
         paths = filedialog.askopenfilenames(
             parent=self.root,
-            title="Choose Gaussian input files",
-            filetypes=[("Gaussian inputs", "*.gjf *.com")],
+            title="Choose Gaussian or ORCA input files",
+            filetypes=picker.FILE_TYPES,
         )
         if paths:
             self.add_paths(paths)
 
     def add_folder(self):
         folder = filedialog.askdirectory(
-            parent=self.root, title="Choose a folder containing Gaussian inputs"
+            parent=self.root, title="Choose a folder containing Gaussian or ORCA inputs"
         )
         if folder:
             paths = sorted(
                 path
                 for path in Path(folder).iterdir()
-                if path.is_file() and path.suffix in {".gjf", ".com"}
+                if path.is_file() and path.suffix in picker.INPUT_TYPES
             )
             if not paths:
                 messagebox.showinfo(
-                    "No Gaussian inputs",
-                    "No .gjf or .com files were found directly in this folder.",
+                    "No input files",
+                    "No .gjf, .com or .inp files were found directly in this folder.",
                     parent=self.root,
                 )
             else:
@@ -2353,7 +2353,7 @@ class DesktopApp:
     def show_cluster(self, report):
         if report.get("cluster"):
             self.subtitle.configure(
-                text=f"Gaussian calculations on {report['cluster']}"
+                text=f"Gaussian and ORCA calculations on {report['cluster']}"
             )
         dialog = tk.Toplevel(self.root)
         dialog.title("Cluster")

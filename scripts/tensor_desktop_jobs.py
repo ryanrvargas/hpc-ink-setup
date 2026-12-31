@@ -42,7 +42,7 @@ SEARCH_SKIP = {
 MAX_RECEIPT = 64 * 1024
 MAX_ARCHIVES = 64
 MAX_INPUT = 5 * 1024 * 1024
-NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.(?:gjf|com)", re.I)
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.(?:gjf|com|inp)", re.I)
 BUNDLE = re.compile(r"[0-9a-f]{32}")
 # The window thread and the worker thread share the file.
 _lock = threading.Lock()

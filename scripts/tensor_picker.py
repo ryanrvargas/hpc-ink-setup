@@ -159,8 +159,8 @@ def choose_files():
         root.attributes("-topmost", True)
         return filedialog.askopenfilenames(
             parent=root,
-            title="Choose TENSOR Gaussian exports (Ctrl/Shift selects multiple)",
-            filetypes=[("Gaussian inputs", "*.gjf *.com")],
+            title="Choose TENSOR exports or ORCA inputs (Ctrl/Shift selects multiple)",
+            filetypes=FILE_TYPES,
         )
     except tk.TclError:
         raise ValueError(
@@ -174,11 +174,25 @@ def choose_files():
 def selections(paths):
     selected = list(dict.fromkeys(Path(path).resolve() for path in paths))
     for path in selected:
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.(?:gjf|com)", path.name):
-            raise ValueError(f"Unsupported Gaussian filename: {path.name}")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.(?:gjf|com|inp)", path.name):
+            raise ValueError(f"Unsupported input filename: {path.name}")
         if not path.is_file() or not 0 < path.stat().st_size <= 5 * 1024 * 1024:
             raise ValueError(f"Input must exist, be nonempty and at most 5 MiB: {path}")
     return selected
+
+
+INPUT_TYPES = (".gjf", ".com", ".inp")
+FILE_TYPES = [
+    ("Gaussian and ORCA inputs", "*.gjf *.com *.inp"),
+    ("Gaussian inputs", "*.gjf *.com"),
+    ("ORCA inputs", "*.inp"),
+]
+
+
+def result_name(path):
+    """What a job's returned output is called: ORCA writes .out, Gaussian .log."""
+    suffix = ".out" if Path(path).suffix.lower() == ".inp" else ".log"
+    return Path(path).with_suffix(suffix).name
 
 
 class SaveProblem(ValueError):
@@ -231,7 +245,7 @@ def plan(paths, settings, mode):
         connection = receipt or settings
         targets.add(tuple(connection.get(key) for key in ("host", "ink_path", "auth")))
         output = output_folder(path, receipt)
-        destination = output / path.with_suffix(".log").name
+        destination = output / result_name(path)
         if receipt is None and destination.exists():
             raise ValueError(
                 f"Output already exists; choose a fresh research folder: {destination}"
@@ -314,8 +328,28 @@ def authentication(settings, askpass=None):
                 os.environ[key] = value
 
 
+def require_orca(session, connection):
+    """Refuse an ORCA input before a receipt exists if the HPC copy is too old."""
+    offered = ()
+    try:
+        offered = session.exchange(
+            {"action": "version"},
+            receipt={**connection, "bundle": uuid.uuid4().hex},
+        ).get("capabilities", ())
+    except ValueError as error:
+        if str(error) != "Unsupported operation":
+            raise
+    if "orca" not in offered:
+        raise ValueError(
+            "ORCA inputs need a newer copy of Inkly on the HPC. Update it from "
+            "Connection settings, then preview again"
+        )
+
+
 def _new_handoff(session, item, settings, report=print, receipt_path=None):
     connection = item["receipt"] or settings
+    if item["path"].suffix.lower() == ".inp":
+        require_orca(session, connection)
     args = SimpleNamespace(
         input=item["path"],
         receipt=receipt_path or item["receipt_path"],
@@ -483,7 +517,7 @@ def prepare(session, item, settings, report=print, recover_bundles=None):
 
 
 def summary(items):
-    print("\nFile | CPUs | Gaussian MB | Slurm MiB | Hours | Stages | Status")
+    print("\nFile | CPUs | Program MB | Slurm MiB | Hours | Stages | Status")
     for item in items:
         response = item["response"]
         resource = response["resources"]
@@ -545,7 +579,7 @@ def confirm_first_runs(items):
 
 def collect(session, item, report=print):
     result = session.exchange({"action": "fetch"}, receipt=item["receipt"])
-    expected = item["path"].with_suffix(".log").name
+    expected = result_name(item["path"])
     if result["name"] != expected:
         raise ValueError("Returned output does not match the selected input")
     path = item["output"] / expected
@@ -614,7 +648,7 @@ def handoff(items, settings, mode, ssh, interval=30):
         # Detect uncertain/failed jobs before submitting any new ones in this selection.
         for item in items:
             response = item["response"]
-            destination = item["output"] / item["path"].with_suffix(".log").name
+            destination = item["output"] / result_name(item["path"])
             if response["submission"] == "PREPARED" and destination.exists():
                 raise ValueError(
                     f"Output already exists; review this saved handoff before submitting: {destination}"

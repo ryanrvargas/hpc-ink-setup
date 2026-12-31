@@ -473,7 +473,7 @@ class DesktopController:
         settings = picker.validate_settings(dict(settings))
         paths = picker.selections(paths)
         if not paths:
-            raise ValueError("Add at least one Gaussian input file first.")
+            raise ValueError("Add at least one input file first.")
         self.audit("desktop_preview", {"count": len(paths)})
         self.items = picker.plan(paths, settings, "preview")
         connection = self.items[0]["receipt"] or settings
@@ -601,7 +601,7 @@ class DesktopController:
                     "Prepared settings changed after review. Preview again before submitting."
                 )
             if response["submission"] == "PREPARED":
-                output = item["output"] / item["path"].with_suffix(".log").name
+                output = item["output"] / picker.result_name(item["path"])
                 if output.exists():
                     raise ValueError(
                         f"A result already exists and will not be overwritten: {output}"
@@ -631,7 +631,7 @@ class DesktopController:
         ):
             # Checked before the approval is used, so the person can confirm again.
             raise ValueError(
-                "The first Gaussian job on a probed cluster needs its own "
+                "The first job of a program on a probed cluster needs its own "
                 "confirmation. Choose Submit prepared jobs again and confirm it."
             )
         self.review_id = None  # Approval is consumed even if an SSH response is lost.
@@ -1308,7 +1308,7 @@ class DesktopController:
                     f"{item['path'].name} is {state}, so it was not prepared again. "
                     + advice
                 )
-            output = item["output"] / item["path"].with_suffix(".log").name
+            output = item["output"] / picker.result_name(item["path"])
             if output.exists():
                 raise ValueError(
                     f"A returned log already exists and will not be overwritten: {output}"

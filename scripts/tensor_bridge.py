@@ -216,7 +216,14 @@ class Session:
             self.process.stdin.write(json.dumps(request).encode() + b"\n")
             self.process.stdin.flush()
             raw = self.responses.get(timeout=180)
-        except (OSError, queue.Empty):
+        except OSError:
+            # The connection ended since the last answer, so nothing could be sent.
+            if getattr(self, "answered", False):
+                raise self._closed(LOST_CONNECTION) from None
+            raise ValueError(
+                "SSH interrupted or timed out; keep the receipt and resume"
+            ) from None
+        except queue.Empty:
             raise ValueError(
                 "SSH interrupted or timed out; keep the receipt and resume"
             ) from None

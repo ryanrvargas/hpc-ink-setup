@@ -18,23 +18,23 @@ Gaussian names such as `NAME.log`; an ORCA job returns `NAME.out`. See
 ## Download and open Inkly Desktop
 
 The EXE is **not committed to Git**. The helper pins the
-[Inkly Desktop 0.6.4 (preview)](https://github.com/thealice-lab/hpc-ink-setup/releases/tag/desktop-v0.6.4)
+[Inkly Desktop 0.7.0 (preview)](https://github.com/thealice-lab/hpc-ink-setup/releases/tag/desktop-v0.7.0)
 release, built by GitHub Actions from commit
-`f577dde46d6b94ebf854a7dd4f01f8fcebd11db9`. It never silently selects a newer
+`3233588f781573e96b5991fb5eeb4cc5c5a92e5d`. It never silently selects a newer
 build. Do not substitute another EXE or bypass a hash failure.
 
 1. In this checkout, double-click **Get-InklyDesktop-Test.cmd** at the repository
    root. Windows PowerShell 5.1 is required. Python and administrator rights
    are not needed, and the helper does not change persistent execution policy
    or install Windows components.
-2. It downloads `InklyDesktop-0.6.4-windows.zip` from the release. Release
+2. It downloads `InklyDesktop-0.7.0-windows.zip` from the release. Release
    downloads are public: no GitHub sign-in, and they do not expire. If the
    download is blocked (for example by a proxy), the helper opens the release
    page instead: download the ZIP there, return to the helper and press Enter,
    or paste the ZIP's full path. Enter **Q** to cancel. The helper never
    collects credentials and never chooses another build.
 3. It extracts only `InklyDesktop.exe`, verifies its SHA-256, and places it at
-   `%LOCALAPPDATA%\Inkly\DesktopBuilds\0.6.4\InklyDesktop.exe`. This is
+   `%LOCALAPPDATA%\Inkly\DesktopBuilds\0.7.0\InklyDesktop.exe`. This is
    separate from the checkout and other builds. It preserves existing settings
    and refuses to replace an unverified EXE already at that path.
 4. It runs a fresh **local-only** smoke test of the real window, bundled sign-in
@@ -48,7 +48,7 @@ The helper checks the **EXE** against this exact SHA-256, also listed in the
 release's `SHA256SUMS.txt`:
 
 ```text
-733418E53B5648C58F9242FD782DC8F92969AC5184E7CD46FD0EB9DF708E7B05
+E15356129D931A6593D74E6D2227B66B534F96D471E774AAD367C13D6747E39F
 ```
 
 Anyone can also confirm that GitHub Actions built it from this repository with
@@ -60,7 +60,7 @@ revision and keep them beside one another. The `.cmd` supports both layouts.
 For an already downloaded ZIP, or a local check without launching the full GUI:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\get_inklydesktop_test.ps1 -ArtifactZip 'C:\path\to\InklyDesktop-0.6.4-windows.zip' -NoLaunch
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\get_inklydesktop_test.ps1 -ArtifactZip 'C:\path\to\InklyDesktop-0.7.0-windows.zip' -NoLaunch
 ```
 
 A ZIP with the wrong contents stops verification, and a bad existing cached EXE

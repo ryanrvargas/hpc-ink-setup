@@ -162,6 +162,9 @@ def script_resources(options):
     """What the saved script asks Slurm for; None where Slurm's default applies."""
     cpus = options.get("cpus-per-task", "")
     cpus = int(cpus) if cpus.isdigit() and int(cpus) > 0 else None
+    tasks = options.get("ntasks", "")
+    if tasks.isdigit() and int(tasks) > 1:
+        cpus = (cpus or 1) * int(tasks)  # MPI programs: one task per process.
     memory = memory_mib(options["mem"]) if options.get("mem") else None
     per_cpu = options.get("mem-per-cpu")
     if memory is None and per_cpu and memory_mib(per_cpu):
@@ -185,6 +188,8 @@ def _variable(text, name):
 def _inkly_changes(text, generated, options):
     lines = set(text.splitlines())
     original = generated.splitlines()
+    orca = _variable(generated, "ORCA_PROCS")
+    program = "ORCA" if orca else "Gaussian"
     warnings = []
     checksum = [line for line in original if "sha256sum -c" in line]
     if checksum and checksum[0] not in lines:
@@ -196,9 +201,9 @@ def _inkly_changes(text, generated, options):
     if output and output[0] not in lines:
         name = output[0].split(" ", 2)[2].strip("'")
         warnings.append(
-            f"Inkly no longer writes Gaussian's output to {name}. Check & return "
+            f"Inkly no longer writes {program}'s output to {name}. Check & return "
             f"results brings a job back only from {name} in the job folder, with "
-            "Gaussian's normal-termination lines."
+            f"{program}'s normal-termination lines."
         )
     launch = [line for line in original if 'g16 -c="$CPU_IDS"' in line]
     if launch and not lines & set(launch):
@@ -206,7 +211,17 @@ def _inkly_changes(text, generated, options):
             "Gaussian is no longer started the way Inkly starts it, on one CPU per "
             "physical core of the job's allocation."
         )
-    if options.get("nodes", "1") != "1" or options.get("ntasks", "1") != "1":
+    if orca:
+        started = _variable(text, "ORCA_PROCS") or orca
+        if options.get("nodes", "1") != "1":
+            warnings.append("Inkly runs ORCA on one node; more nodes are not used.")
+        if options.get("ntasks", "1") != str(started):
+            warnings.append(
+                f"The input that runs starts {started} ORCA processes, but the script "
+                f"asks Slurm for {options.get('ntasks', '1')} tasks. Change the CPUs "
+                "with Desktop's CPU and memory fields so both match."
+            )
+    elif options.get("nodes", "1") != "1" or options.get("ntasks", "1") != "1":
         warnings.append(
             "Inkly runs Gaussian as one task on one node; more nodes or tasks are "
             "not used by Gaussian started this way."
@@ -215,7 +230,7 @@ def _inkly_changes(text, generated, options):
         options.get("hint") != "nomultithread"
     ):
         warnings.append(
-            "Without --hint=nomultithread, Gaussian's CPUs may share physical cores."
+            f"Without --hint=nomultithread, {program}'s CPUs may share physical cores."
         )
     for name, effect in [
         (

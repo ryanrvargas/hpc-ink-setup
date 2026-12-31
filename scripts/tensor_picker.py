@@ -181,6 +181,37 @@ def selections(paths):
     return selected
 
 
+class SaveProblem(ValueError):
+    """One result could not be saved here; it is still safe on the HPC."""
+
+
+def drive_is_gone(output, path, exists=os.path.exists):
+    """Whether the default results folder was on a drive that is not here now."""
+    return bool(
+        output.drive
+        and output.name == "returned"
+        and output.drive.lower() != path.drive.lower()
+        and not exists(output.anchor)
+    )
+
+
+def output_folder(path, receipt):
+    """Where a file's result goes: the recorded folder, unless its drive is gone.
+
+    Receipts record a full path. A USB drive can come back under another letter,
+    so when the recorded drive is missing and the default folder was used, the
+    folder beside the input file (where the receipt is too) takes its place.
+    """
+    beside = path.parent / "returned"
+    recorded = (receipt or {}).get("output")
+    if not recorded:
+        return beside.resolve()
+    output = Path(recorded)
+    if drive_is_gone(output, path):
+        return beside.resolve()
+    return output.resolve()
+
+
 def plan(paths, settings, mode):
     """Preflight the whole selection before creating receipts or connecting."""
     items, targets, outputs, bundles = [], set(), set(), set()
@@ -199,7 +230,7 @@ def plan(paths, settings, mode):
             raise ValueError(f"No saved handoff for {path.name}; preview it first")
         connection = receipt or settings
         targets.add(tuple(connection.get(key) for key in ("host", "ink_path", "auth")))
-        output = Path((receipt or {}).get("output", path.parent / "returned")).resolve()
+        output = output_folder(path, receipt)
         destination = output / path.with_suffix(".log").name
         if receipt is None and destination.exists():
             raise ValueError(
@@ -518,14 +549,20 @@ def collect(session, item, report=print):
     if result["name"] != expected:
         raise ValueError("Returned output does not match the selected input")
     path = item["output"] / expected
-    if path.exists():
-        if hashlib.sha256(path.read_bytes()).hexdigest() != result["sha256"]:
-            raise ValueError(
-                f"Existing output differs; preserved without overwrite: {path}"
-            )
-        report(f"Already returned; checksum verified: {path}")
-    else:
-        report(f"Verified output saved: {bridge.retrieve(result, item['output'])}")
+    try:
+        if path.exists():
+            if hashlib.sha256(path.read_bytes()).hexdigest() != result["sha256"]:
+                raise SaveProblem(
+                    f"Existing output differs; preserved without overwrite: {path}"
+                )
+            report(f"Already returned; checksum verified: {path}")
+        else:
+            report(f"Verified output saved: {bridge.retrieve(result, item['output'])}")
+    except OSError as error:
+        raise SaveProblem(
+            f"Could not save {expected} in {item['output']}: "
+            f"{error.strerror or type(error).__name__}"
+        ) from error
     return path
 
 
